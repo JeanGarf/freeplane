@@ -21,9 +21,11 @@ import java.awt.Window;
 import java.awt.event.ActionEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
+import java.util.Objects;
 
 import javax.swing.DefaultComboBoxModel;
 
+import org.freeplane.core.resources.components.PreferencesNavigator;
 import org.freeplane.core.ui.AFreeplaneAction;
 import org.freeplane.core.ui.components.UITools;
 
@@ -31,7 +33,7 @@ public class CommandSearchAction extends AFreeplaneAction {
     private static final long serialVersionUID = 1L;
     public static final String KEY = "CommandSearchAction";
     private CommandSearchDialog commandSearchDialog;
-    private boolean searchesPreferencesOnlyInDialog;
+    private CommandSearchDialog preferencesSearchDialog;
     private DefaultComboBoxModel<String> sharedSearchHistory;
 
     @SuppressWarnings("serial")
@@ -63,40 +65,40 @@ public class CommandSearchAction extends AFreeplaneAction {
     @Override
     public void actionPerformed(final ActionEvent e)
     {
-        showOwnedBy(UITools.getCurrentFrame());
-    }
-
-    public void showOwnedBy(Window owner) {
-        show(owner, false);
-    }
-
-    public void showForPreferences(Window owner) {
-        show(owner, true);
-    }
-
-    private void show(Window owner, boolean searchesPreferencesOnly) {
-        if(commandSearchDialog != null && (commandSearchDialog.getOwner() != owner || searchesPreferencesOnly != searchesPreferencesOnlyInDialog)) {
-            commandSearchDialog.dispose();
-            commandSearchDialog = null;
-        }
         if(commandSearchDialog == null)
-            createDialog(owner, searchesPreferencesOnly);
+            createDialog();
         else
             commandSearchDialog.toFront();
     }
 
-    private void createDialog(Window owner, boolean searchesPreferencesOnly) {
-        final CommandSearchStateOverride override = searchesPreferencesOnly ? CommandSearchStateOverride.forPreferencesOnly() : null;
-        final CommandSearchDialog dialog = new CommandSearchDialog(owner, sharedSearchHistory);
-        commandSearchDialog = dialog;
-        searchesPreferencesOnlyInDialog = searchesPreferencesOnly;
+    public void showForPreferences(Window owner, PreferencesNavigator preferencesNavigator) {
+        Objects.requireNonNull(owner);
+        Objects.requireNonNull(preferencesNavigator);
+        if (preferencesSearchDialog != null) {
+            if (preferencesSearchDialog.isDisplayable() && preferencesSearchDialog.getOwner() == owner) {
+                preferencesSearchDialog.toFront();
+                return;
+            }
+            preferencesSearchDialog.dispose();
+        }
+        final CommandSearchDialog dialog = new CommandSearchDialog(owner, sharedSearchHistory, preferencesNavigator);
+        preferencesSearchDialog = dialog;
         dialog.addWindowListener(new WindowAdapter() {
             @Override
             public void windowClosed(WindowEvent e) {
-                if(override != null)
-                    override.restore();
-                if(commandSearchDialog == dialog)
-                    commandSearchDialog = null;
+                if (preferencesSearchDialog == dialog) {
+                    preferencesSearchDialog = null;
+                }
+            }
+        });
+    }
+
+    private void createDialog() {
+        commandSearchDialog = new CommandSearchDialog(UITools.getCurrentFrame(), sharedSearchHistory);
+        commandSearchDialog.addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowClosed(WindowEvent e) {
+                commandSearchDialog = null;
             }
         });
 
