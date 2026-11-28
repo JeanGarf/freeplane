@@ -327,19 +327,6 @@ public class LastOpenedList implements IMapViewChangeListener, IMapChangeListene
 		}
 	}
 
-	private void registerSavedMap(final MapModel map) {
-		if (map == null || !map.isSaved())
-			return;
-		final String restorable = getRestoreable(map);
-		if (restorable == null)
-			return;
-		final List<String> restorables = new ArrayList<String>();
-		for (RecentFile recentFile : lastOpenedList)
-			restorables.add(recentFile.restorable);
-		if (!RecentFilesHead.isAlreadyFirst(restorables, restorable))
-			updateList(map, restorable);
-	}
-
     public void open(final RecentFile recentFile) throws FileNotFoundException, MalformedURLException, IOException,
             URISyntaxException, XMLException {
         if (recentFile == null)
