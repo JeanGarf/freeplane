@@ -8,7 +8,6 @@ import java.awt.event.ComponentEvent;
 import java.util.ArrayList;
 import java.util.List;
 
-import javax.swing.BorderFactory;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
 
@@ -37,7 +36,6 @@ public class BreadcrumbStatusPresenter implements INodeSelectionListener {
 
 	private BreadcrumbStatusPresenter(ModeController modeController) {
 		this.modeController = modeController;
-		label.setBorder(BorderFactory.createEtchedBorder());
 		label.setVisible(false);
 		final ViewController viewController = Controller.getCurrentController().getViewController();
 		viewController.addStatusComponent(STATUS_KEY, label);
