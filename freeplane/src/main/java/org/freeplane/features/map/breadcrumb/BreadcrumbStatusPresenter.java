@@ -2,7 +2,10 @@ package org.freeplane.features.map.breadcrumb;
 
 import java.awt.Component;
 import java.awt.FontMetrics;
+import java.awt.Cursor;
 import java.awt.Insets;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
 import java.util.ArrayList;
@@ -29,6 +32,8 @@ public class BreadcrumbStatusPresenter implements INodeSelectionListener {
 
 	private final ModeController modeController;
 	private final JLabel label = new JLabel();
+	private List<BreadcrumbFormatter.Part> parts = new ArrayList<>();
+	private NodeModel[] path = new NodeModel[0];
 
 	public static void install(ModeController modeController) {
 		new BreadcrumbStatusPresenter(modeController);
@@ -37,6 +42,21 @@ public class BreadcrumbStatusPresenter implements INodeSelectionListener {
 	private BreadcrumbStatusPresenter(ModeController modeController) {
 		this.modeController = modeController;
 		label.setVisible(false);
+		final MouseAdapter mouseHandler = new MouseAdapter() {
+			@Override
+			public void mouseClicked(MouseEvent e) {
+				final NodeModel node = nodeAt(e.getX());
+				if (node != null)
+					selectAndScrollTo(node);
+			}
+
+			@Override
+			public void mouseMoved(MouseEvent e) {
+				label.setCursor(Cursor.getPredefinedCursor(nodeAt(e.getX()) != null ? Cursor.HAND_CURSOR : Cursor.DEFAULT_CURSOR));
+			}
+		};
+		label.addMouseListener(mouseHandler);
+		label.addMouseMotionListener(mouseHandler);
 		final ViewController viewController = Controller.getCurrentController().getViewController();
 		viewController.addStatusComponent(STATUS_KEY, label);
 		viewController.getStatusBar().addComponentListener(new ComponentAdapter() {
@@ -66,27 +86,44 @@ public class BreadcrumbStatusPresenter implements INodeSelectionListener {
 	private void update() {
 		final IMapSelection selection = Controller.getCurrentController().getSelection();
 		if (!isEnabled() || selection == null || selection.size() == 0) {
-			show("", null);
+			show("", null, new ArrayList<>(), new NodeModel[0]);
 			return;
 		}
 		if (selection.size() > 1) {
-			show(TextUtils.format("breadcrumb_nodes_selected", selection.size()), null);
+			show(TextUtils.format("breadcrumb_nodes_selected", selection.size()), null, new ArrayList<>(), new NodeModel[0]);
 			return;
 		}
-		final List<String> names = namesOfPathTo(selection.getSelected());
-		final FontMetrics metrics = label.getFontMetrics(label.getFont());
-		final String text = new BreadcrumbFormatter(metrics::stringWidth).format(names, availableWidth());
-		show(text, String.join(BreadcrumbFormatter.SEPARATOR, names));
+		final NodeModel[] nodes = selection.getSelected().getPathToRoot();
+		final List<String> names = namesOf(nodes);
+		final List<BreadcrumbFormatter.Part> newParts = formatter().parts(names, availableWidth());
+		show(BreadcrumbFormatter.join(newParts), String.join(BreadcrumbFormatter.SEPARATOR, names), newParts, nodes);
 	}
 
 	private boolean isEnabled() {
 		return ResourceController.getResourceController().getBooleanProperty(SHOW_BREADCRUMB_IN_STATUS_PROPERTY);
 	}
 
-	private List<String> namesOfPathTo(NodeModel node) {
+	private BreadcrumbFormatter formatter() {
+		final FontMetrics metrics = label.getFontMetrics(label.getFont());
+		return new BreadcrumbFormatter(metrics::stringWidth);
+	}
+
+	private NodeModel nodeAt(int x) {
+		final int index = formatter().indexAt(parts, x - label.getInsets().left);
+		return index >= 0 && index < path.length ? path[index] : null;
+	}
+
+	private void selectAndScrollTo(NodeModel node) {
+		modeController.getMapController().select(node);
+		final IMapSelection selection = Controller.getCurrentController().getSelection();
+		if (selection != null)
+			selection.scrollNodeToVisible(node);
+	}
+
+	private List<String> namesOf(NodeModel[] nodes) {
 		final TextController textController = TextController.getController(modeController);
 		final List<String> names = new ArrayList<>();
-		for (NodeModel pathNode : node.getPathToRoot())
+		for (NodeModel pathNode : nodes)
 			names.add(textController.getShortPlainText(pathNode, MAXIMUM_NODE_TEXT_LENGTH, "..."));
 		return names;
 	}
@@ -103,7 +140,9 @@ public class BreadcrumbStatusPresenter implements INodeSelectionListener {
 		return Math.max(0, statusBar.getWidth() - used - insets.left - insets.right);
 	}
 
-	private void show(String text, String tooltip) {
+	private void show(String text, String tooltip, List<BreadcrumbFormatter.Part> newParts, NodeModel[] newPath) {
+		parts = newParts;
+		path = newPath;
 		label.setText(text);
 		label.setToolTipText(tooltip);
 		label.setVisible(!text.isEmpty());
