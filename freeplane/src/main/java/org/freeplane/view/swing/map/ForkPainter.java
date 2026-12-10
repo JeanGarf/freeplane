@@ -29,6 +29,7 @@ import java.awt.Stroke;
 
 import org.freeplane.core.ui.components.UITools;
 import org.freeplane.features.nodestyle.NodeGeometryModel;
+import org.freeplane.features.treetable.TreeTableGridStyles;
 
 class ForkPainter extends ShapedPainter {
 
@@ -77,6 +78,8 @@ class ForkPainter extends ShapedPainter {
 
 	@Override
 	void paintNodeShape(final Graphics2D g) {
+		if (TreeTableGridStyles.hasLineBelowDrawnByGrid(mainView.getNodeView().getNode()))
+			return;
 		final Stroke oldStroke = g.getStroke();
 		g.setStroke(UITools.createStroke(mainView.getPaintedBorderWidth(), mainView.getDash().pattern, BasicStroke.JOIN_MITER));
 		final Color oldColor = g.getColor();
