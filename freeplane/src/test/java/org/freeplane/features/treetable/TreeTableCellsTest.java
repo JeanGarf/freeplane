@@ -2,6 +2,8 @@ package org.freeplane.features.treetable;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.Arrays;
+
 import org.freeplane.features.map.MapFake;
 import org.freeplane.features.map.NodeModel;
 import org.freeplane.features.styles.IStyle;
@@ -247,5 +249,45 @@ public class TreeTableCellsTest {
 		assertThat(TreeTableCells.hasContent(withoutChildren)).isFalse();
 		assertThat(TreeTableCells.hasContent(htmlOnly)).isFalse();
 		assertThat(TreeTableCells.hasContent(nested)).isTrue();
+	}
+
+	@Test
+	public void removesCellsFromCopiedRowBranchButKeepsSubRows() {
+		final NodeModel copiedRow = mapFake.createNode("Titi");
+		cellOf(copiedRow, "Prix");
+		final NodeModel subRow = childOf(copiedRow, "toto");
+		final NodeModel subRowCell = cellOf(subRow, "Prix");
+		childOf(subRowCell, "KO");
+
+		TreeTableCells.removeCellsFrom(copiedRow);
+
+		assertThat(copiedRow.getChildren()).containsExactly(subRow);
+		assertThat(subRow.hasChildren()).isFalse();
+	}
+
+	@Test
+	public void unmarksCopiedCellAndKeepsItsContent() {
+		final NodeModel copiedCell = mapFake.createNode("Prix");
+		TreeTableCellModel.markAsCell(copiedCell);
+		final NodeModel content = childOf(copiedCell, "12");
+
+		TreeTableCells.removeCellsFrom(copiedCell);
+
+		assertThat(TreeTableCellModel.isMarkedAsCell(copiedCell)).isFalse();
+		assertThat(copiedCell.getChildren()).containsExactly(content);
+	}
+
+	@Test
+	public void findsOutermostCellsWithinMovedBranches() {
+		final NodeModel movedRow = childOf(table, "Titi");
+		final NodeModel rowCell = cellOf(movedRow, "Prix");
+		cellOf(childOf(rowCell, "contenu"), "Prix");
+		final NodeModel subRow = childOf(movedRow, "toto");
+		final NodeModel subRowCell = cellOf(subRow, "Prix");
+		final NodeModel otherRow = childOf(table, "tata");
+		final NodeModel otherRowCell = cellOf(otherRow, "Prix");
+
+		assertThat(TreeTableCells.cellsWithin(Arrays.asList(movedRow, otherRow)))
+			.containsExactly(rowCell, subRowCell, otherRowCell);
 	}
 }

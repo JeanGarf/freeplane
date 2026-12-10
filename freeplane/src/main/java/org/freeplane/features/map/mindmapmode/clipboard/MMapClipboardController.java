@@ -203,6 +203,8 @@ public class MMapClipboardController extends MapClipboardController implements M
             final MapReader mapReader = mapController.getMapReader();
             if(! side.isSibling()  && mapController.placesNewChildFirst(target))
                 Collections.reverse(textLines);
+            final NodeModel parent = side.isSibling() ? target.getParentNode() : target;
+            final boolean pastesIntoCell = parent != null && TreeTableCells.isInCell(parent);
             synchronized(mapReader) {
                 final NodeTreeCreator nodeTreeCreator = mapReader.nodeTreeCreator(target.getMap());
                 nodeTreeCreator.setHint(Hint.MODE, Mode.CLIPBOARD);
@@ -210,6 +212,8 @@ public class MMapClipboardController extends MapClipboardController implements M
                     try {
                         final NodeModel newModel = nodeTreeCreator.create(new StringReader(textLines.get(i)));
                         newModel.removeExtension(FreeNode.class);
+                        if (pastesIntoCell)
+                            TreeTableCells.removeCellsFrom(newModel);
                         newModel.setSide(side.isSibling() ? target.getSide() : side);
                         mapController.insertNode(newModel, target, InsertionRelation.bySide(side));
                         if(side == Side.AS_SIBLING_AFTER)
