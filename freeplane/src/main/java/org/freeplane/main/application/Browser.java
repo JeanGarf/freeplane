@@ -26,7 +26,12 @@ public class Browser {
     static final String WINDOWS_SHELL_LAUNCHER_PROCESS_PROPERTY =
         "org.freeplane.main.application.Browser.windowsShellLauncherProcess";
 
+    static final String FOLDER_OPEN_COMMAND_PROPERTY = "folder_open_command";
+
     public void openDocument(final Hyperlink link) {
+        if (openFolderWithConfiguredCommand(link)) {
+            return;
+        }
         if (shouldUseWindowsShellLauncher()) {
             try {
                 openDocumentWithWindowsShellLauncher(link);
@@ -37,6 +42,26 @@ public class Browser {
             }
         }
         openDocumentDirect(link);
+    }
+
+    private boolean openFolderWithConfiguredCommand(final Hyperlink link) {
+        final FolderOpenCommand folderOpenCommand = new FolderOpenCommand(
+            ResourceController.getResourceController().getProperty(FOLDER_OPEN_COMMAND_PROPERTY, ""));
+        if (!folderOpenCommand.isDefined() || !"file".equalsIgnoreCase(link.getScheme())) {
+            return false;
+        }
+        try {
+            final File folder = new File(preprocessUri(link));
+            if (!folder.isDirectory()) {
+                return false;
+            }
+            Controller.exec(folderOpenCommand.commandFor(folder.getAbsolutePath()));
+            return true;
+        }
+        catch (Exception e) {
+            LogUtils.warn("Failed to open folder with configured command", e);
+            return false;
+        }
     }
 
     boolean shouldUseWindowsShellLauncher() {
