@@ -7,18 +7,20 @@ import java.awt.Font;
 import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 
+import org.freeplane.api.Dash;
 import org.freeplane.features.nodestyle.NodeStyleShape;
 import org.junit.Test;
 
 public class StyleLookPainterTest {
 	private static StyleLook look(NodeStyleShape shape, Color background, Color border) {
-		return new StyleLook(background, Color.BLACK, border, "Serif", true, false, shape);
+		return new StyleLook(background, Color.BLACK, border, new Font(Font.SERIF, Font.BOLD, 24), shape, null,
+		    1.5f, Dash.SOLID, null, null);
 	}
 
 	private static BufferedImage paint(StyleLook look) {
 		final BufferedImage image = new BufferedImage(100, 30, BufferedImage.TYPE_INT_ARGB);
 		final Graphics2D g = image.createGraphics();
-		StyleLookPainter.paintBackground(g, look, 0, 0, 100, 30);
+		StyleLookPainter.paintBackground(g, look, 0, 0, 100, 30, 1f);
 		g.dispose();
 		return image;
 	}
@@ -62,6 +64,16 @@ public class StyleLookPainterTest {
 	}
 
 	@Test
+	public void paintsGapsInDashedForkUnderline() {
+		final StyleLook fork = new StyleLook(null, Color.BLACK, Color.BLUE, new Font(Font.SERIF, Font.PLAIN, 12),
+		    NodeStyleShape.fork, null, 5f, Dash.DASHES, null, null);
+
+		final BufferedImage image = paint(fork);
+
+		assertThat(image.getRGB(10, 26, 80, 1, null, 0, 80)).contains(Color.BLUE.getRGB(), 0);
+	}
+
+	@Test
 	public void unfilledShapeWithoutBorderPaintsNothing() {
 		final BufferedImage image = paint(look(NodeStyleShape.bubble, null, null));
 
@@ -69,24 +81,17 @@ public class StyleLookPainterTest {
 	}
 
 	@Test
-	public void derivesFontFromStyleKeepingBaseSize() {
-		final Font font = StyleLookPainter.fontFor(look(NodeStyleShape.bubble, null, null), new Font("SansSerif", Font.PLAIN, 13));
-
-		assertThat(font.isBold()).isTrue();
-		assertThat(font.isItalic()).isFalse();
-		assertThat(font.getSize()).isEqualTo(13);
-	}
-
-	@Test
 	public void insetsTextMoreForShapesThatCutCorners() {
-		assertThat(StyleLookPainter.textInset(NodeStyleShape.oval, 24)).isGreaterThan(StyleLookPainter.textInset(NodeStyleShape.bubble, 24));
-		assertThat(StyleLookPainter.textInset(NodeStyleShape.rectangle, 24)).isEqualTo(StyleLookPainter.textInset(NodeStyleShape.fork, 24));
+		assertThat(StyleLookPainter.textInset(NodeStyleShape.oval, 24, 1f))
+		    .isGreaterThan(StyleLookPainter.textInset(NodeStyleShape.bubble, 24, 1f));
+		assertThat(StyleLookPainter.textInset(NodeStyleShape.rectangle, 24, 1f))
+		    .isEqualTo(StyleLookPainter.textInset(NodeStyleShape.fork, 24, 1f));
 	}
 
 	@Test
 	public void forkUnderlineFollowsBorderWidth() {
-		final StyleLook thick = new StyleLook(null, Color.BLACK, Color.BLUE, "Serif", false, false, NodeStyleShape.fork,
-		    null, 5f);
+		final StyleLook thick = new StyleLook(null, Color.BLACK, Color.BLUE, new Font(Font.SERIF, Font.PLAIN, 12), NodeStyleShape.fork,
+		    null, 5f, Dash.SOLID, null, null);
 		final BufferedImage image = paint(thick);
 
 		assertThat(image.getRGB(50, 26)).isEqualTo(Color.BLUE.getRGB());
@@ -96,12 +101,12 @@ public class StyleLookPainterTest {
 
 	@Test
 	public void limitsPaintedBorderWidth() {
-		final StyleLook huge = new StyleLook(null, Color.BLACK, Color.BLUE, "Serif", false, false, NodeStyleShape.fork,
-		    null, 50f);
-		final StyleLook thin = new StyleLook(null, Color.BLACK, Color.BLUE, "Serif", false, false, NodeStyleShape.fork,
-		    null, 0f);
+		final StyleLook huge = new StyleLook(null, Color.BLACK, Color.BLUE, new Font(Font.SERIF, Font.PLAIN, 12), NodeStyleShape.fork,
+		    null, 50f, Dash.SOLID, null, null);
+		final StyleLook thin = new StyleLook(null, Color.BLACK, Color.BLUE, new Font(Font.SERIF, Font.PLAIN, 12), NodeStyleShape.fork,
+		    null, 0f, Dash.SOLID, null, null);
 
-		assertThat(StyleLookPainter.paintedBorderWidth(huge)).isEqualTo(8f);
-		assertThat(StyleLookPainter.paintedBorderWidth(thin)).isEqualTo(1f);
+		assertThat(StyleLookPainter.paintedBorderWidth(huge, 1f)).isEqualTo(8f);
+		assertThat(StyleLookPainter.paintedBorderWidth(thin, 1f)).isEqualTo(1f);
 	}
 }

@@ -1,6 +1,7 @@
 package org.freeplane.plugin.svg;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.within;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -9,8 +10,10 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.awt.Component;
+import java.awt.Font;
 import java.awt.Graphics;
 import java.awt.Point;
+import java.awt.geom.Rectangle2D;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
@@ -18,6 +21,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -25,8 +29,6 @@ import javax.swing.Icon;
 import javax.swing.JOptionPane;
 import javax.swing.filechooser.FileFilter;
 
-import org.apache.fop.fonts.FontDetector;
-import org.apache.fop.fonts.FontDetectorFactory;
 import org.freeplane.core.resources.components.IPropertyControlCreator;
 import org.freeplane.core.ui.IndexedTree;
 import org.freeplane.core.ui.components.UITools;
@@ -35,13 +37,18 @@ import org.freeplane.features.export.mindmapmode.IExportEngine;
 import org.freeplane.features.filter.Filter;
 import org.freeplane.features.link.ConnectorModel;
 import org.freeplane.features.link.ConnectorShape;
+import org.freeplane.features.link.NodeLinks;
 import org.freeplane.features.map.FirstGroupNodeFlag;
 import org.freeplane.features.map.NodeModel;
 import org.freeplane.features.map.NodeModel.Side;
 import org.freeplane.features.map.SummaryNodeFlag;
 import org.freeplane.features.mode.mindmapmode.MModeController;
+import org.freeplane.features.note.NoteModel;
 import org.freeplane.features.styles.MapViewLayout;
 import org.freeplane.features.text.DetailModel;
+import org.freeplane.features.text.TextController;
+import org.freeplane.features.text.TransformationException;
+import org.freeplane.features.url.FreeplaneUriConverter;
 import org.freeplane.view.swing.map.DynamicSvgTestMap;
 import org.freeplane.view.swing.map.NodeView;
 import org.freeplane.view.swing.map.ZoomableLabel;
@@ -181,6 +188,214 @@ public class ExportDynamicSvgTest {
             assertThat(record.get("artwork").getAsString()).contains(target.getText());
         }
         assertThat(html).doesNotContain(hiddenDetails, invisibleDetails);
+    }
+
+    @Test
+    public void exportsNotesWithoutChangingShowNotesInMap() throws Exception {
+        NodeModel branch = map.add(map.model.getRootNode(), "folded branch", true);
+        NodeModel leaf = map.add(branch, "note owner", false);
+        Font font = new Font(Font.SANS_SERIF, Font.PLAIN, 12);
+        String note = "<html><body><b>Inline note marker</b></body></html>";
+        map.attach();
+        map.onEdt(() -> { map.detailsAndNotes(leaf, font, "Details", null, note); return null; });
+        IExportEngine engine = registeredEngine();
+
+        Path off = temporary.getRoot().toPath().resolve("notes-off.html");
+        export(engine, off);
+
+        JsonObject offLeaf = node(DynamicSvgDocumentTest.manifest(read(off)), leaf);
+        assertThat(offLeaf.get("noteHtml").getAsString()).contains("<b>Inline note marker</b>");
+        assertThat(offLeaf.get("artwork").getAsString()).doesNotContain("Inline note marker");
+        assertThat(map.node(branch).isFolded()).isTrue();
+        assertThat(map.view.getNoteFont()).isNull();
+
+        map.onEdt(() -> { map.detailsAndNotes(leaf, font, "Details", font, note); return null; });
+        Path on = temporary.getRoot().toPath().resolve("notes-on.html");
+        export(engine, on);
+
+        assertThat(errors).isEmpty();
+        JsonObject onLeaf = node(DynamicSvgDocumentTest.manifest(read(on)), leaf);
+        assertThat(onLeaf.get("noteHtml")).isEqualTo(offLeaf.get("noteHtml"));
+        assertThat(onLeaf.get("artwork").getAsString()).contains("Inline note marker");
+        assertThat(map.node(branch).isFolded()).isTrue();
+        assertThat(map.view.getNoteFont()).isEqualTo(font);
+    }
+
+    @Test
+    public void omitsNotesOutsideTheExportScope() throws Exception {
+        NodeModel hidden = map.add(map.model.getRootNode(), "hidden parent", false);
+        NodeModel included = map.add(hidden, "included child", false);
+        NodeModel excluded = map.add(hidden, "excluded child", false);
+        hidden.addExtension(new NoteModel("plain", "Private parent note", null));
+        excluded.addExtension(new NoteModel("plain", "Private excluded note", null));
+        included.addExtension(new NoteModel("plain", "   ", null));
+        map.attach();
+        map.filter(new Filter(node -> node == included, false, false, false, false, Filter.FilteredElement.NODE, null));
+        Path output = temporary.getRoot().toPath().resolve("scoped-notes.html");
+
+        export(registeredEngine(), output);
+
+        assertThat(errors).isEmpty();
+        String html = read(output);
+        assertThat(html).doesNotContain("Private parent note", "Private excluded note");
+        JsonObject payload = DynamicSvgDocumentTest.manifest(html);
+        assertThat(node(payload, hidden).get("contentVisible").getAsBoolean()).isFalse();
+        assertThat(node(payload, hidden).get("noteHtml").isJsonNull()).isTrue();
+        assertThat(node(payload, included).get("noteHtml").isJsonNull()).isTrue();
+        assertThat(node(payload, included).get("noteImageText").isJsonNull()).isTrue();
+    }
+
+    @Test
+    public void reportsNoteRenderingErrorsWithoutFailingTheExport() throws Exception {
+        NodeModel failing = map.add(map.model.getRootNode(), "note owner", false);
+        NodeModel sibling = map.add(map.model.getRootNode(), "other node", false);
+        NoteModel note = new NoteModel("plain", "example note", null);
+        failing.addExtension(note);
+        TextController text = map.mode.getExtension(TextController.class);
+        when(text.getTransformedObject(eq(failing), eq(note), eq("example note"), any()))
+                .thenThrow(new TransformationException(new IllegalArgumentException("Invalid note formula")));
+        map.attach();
+        Path output = temporary.getRoot().toPath().resolve("note-error.html");
+
+        export(registeredEngine(), output);
+
+        assertThat(errors).isEmpty();
+        JsonObject payload = DynamicSvgDocumentTest.manifest(read(output));
+        assertThat(node(payload, failing).get("noteHtml").getAsString()).contains("Invalid note formula");
+        assertThat(node(payload, sibling).get("label").getAsString()).isEqualTo("other node");
+    }
+
+    @Test
+    public void exportsTheCurrentNotePanelPosition() throws Exception {
+        IExportEngine engine = registeredEngine();
+        Path output = temporary.getRoot().toPath().resolve("note-position.html");
+
+        for (String position : Arrays.asList("top", "left", "right", "bottom", null, "unsupported")) {
+            when(map.resources.getProperty("note_location")).thenReturn(position);
+
+            export(engine, output);
+
+            assertThat(errors).isEmpty();
+            String expected = position == null || "unsupported".equals(position) ? "bottom" : position;
+            assertThat(DynamicSvgDocumentTest.manifest(read(output)).get("notePanelPosition").getAsString())
+                    .as("export for note_location=%s", position).isEqualTo(expected);
+        }
+    }
+
+    @Test
+    public void exportsPaintedLinkIconBounds() throws Exception {
+        NodeModel root = map.model.getRootNode();
+        NodeModel withIcon = map.add(root, "linked with icon", false);
+        NodeModel withoutIcon = map.add(root, "linked without icon", false);
+        NodeModel hidden = map.add(root, "filtered linked ancestor", false);
+        NodeModel visibleDescendant = map.add(hidden, "visible descendant", false);
+        for (NodeModel linked : Arrays.asList(withIcon, withoutIcon, hidden))
+            map.hyperlink(linked, "linked.html");
+        map.attach();
+        map.filter(new Filter(node -> node != hidden, false, false, false, false, Filter.FilteredElement.NODE, null));
+        Rectangle2D painted = map.onEdt(() -> {
+            map.linkIcon(hidden);
+            return map.linkIcon(withIcon);
+        });
+        Path output = temporary.getRoot().toPath().resolve("link-icons.html");
+
+        export(registeredEngine(), output);
+
+        assertThat(errors).isEmpty();
+        JsonObject payload = DynamicSvgDocumentTest.manifest(read(output));
+        JsonObject bounds = node(payload, withIcon).getAsJsonObject("linkIconBounds");
+        assertThat(painted.isEmpty()).isFalse();
+        assertThat(bounds.get("x").getAsDouble()).isCloseTo(painted.getX(), within(0.001));
+        assertThat(bounds.get("y").getAsDouble()).isCloseTo(painted.getY(), within(0.001));
+        assertThat(bounds.get("width").getAsDouble()).isCloseTo(painted.getWidth(), within(0.001));
+        assertThat(bounds.get("height").getAsDouble()).isCloseTo(painted.getHeight(), within(0.001));
+        for (NodeModel withoutBounds : Arrays.asList(root, withoutIcon, hidden, visibleDescendant))
+            assertThat(node(payload, withoutBounds).get("linkIconBounds").isJsonNull()).as(withoutBounds.getText()).isTrue();
+        assertThat(node(payload, withoutIcon).get("linkHref").getAsString()).isEqualTo("linked.html");
+        assertThat(node(payload, hidden).get("contentVisible").getAsBoolean()).isFalse();
+    }
+
+    @Test
+    public void rewritesLinksToOtherLocalMaps() throws Exception {
+        Path directory = temporary.getRoot().toPath();
+        map.model.setURL(directory.resolve("maps/Source.mm").toUri().toURL());
+        Path output = Files.createDirectory(directory.resolve("exports")).resolve("Source.html");
+        Path otherMap = directory.resolve("maps/Other #map.mm");
+        String absoluteMapUri = otherMap.toUri().toString();
+        String suffix = "?value=one%26two#%49D_42";
+        String freeplaneLink = new FreeplaneUriConverter().freeplaneUriForFile(absoluteMapUri + suffix);
+        String relativeExport = "../maps/Other%20%23map.html";
+        Map<String, String> destinations = new LinkedHashMap<>();
+        destinations.put("other.mm", "other.html");
+        destinations.put("../details/Task%20list.MM?version=1#ID_42", "../details/Task%20list.html?version=1#ID_42");
+        destinations.put(absoluteMapUri, relativeExport);
+        destinations.put(absoluteMapUri + "#ID_42", relativeExport + "#ID_42");
+        destinations.put(otherMap.toUri().getRawPath() + "#ID_42", relativeExport + "#ID_42");
+        destinations.put(freeplaneLink, relativeExport + suffix);
+        Map<String, NodeModel> linked = addLinkedNodes(destinations.keySet());
+        map.attach();
+
+        export(registeredEngine(), output);
+
+        JsonObject manifest = DynamicSvgDocumentTest.manifest(read(output));
+        destinations.forEach((original, expected) -> {
+            NodeModel source = linked.get(original);
+            assertThat(node(manifest, source).get("linkHref").getAsString()).as(original).isEqualTo(expected);
+            assertThat(NodeLinks.getLinkAsString(source)).isEqualTo(original);
+        });
+    }
+
+    @Test
+    public void keepsAbsoluteHtmlLinkWhenRelativePathIsUnavailable() throws Exception {
+        String suffix = "?view=compact#ID_42";
+        String otherMap = "file://map-server.test/share/Other%20map.mm" + suffix;
+        String freeplaneLink = new FreeplaneUriConverter().freeplaneUriForFile(otherMap);
+        Map<String, NodeModel> linked = addLinkedNodes(Arrays.asList(otherMap, freeplaneLink));
+        map.attach();
+        Path output = temporary.getRoot().toPath().resolve("map.html");
+
+        export(registeredEngine(), output);
+
+        JsonObject manifest = DynamicSvgDocumentTest.manifest(read(output));
+        linked.forEach((original, source) ->
+                assertThat(node(manifest, source).get("linkHref").getAsString())
+                        .as(original).isEqualTo("file://map-server.test/share/Other%20map.html" + suffix));
+    }
+
+    @Test
+    public void keepsOtherLinkDestinationsUnchanged() throws Exception {
+        Path directory = temporary.getRoot().toPath();
+        Path sourceMap = directory.resolve("Current map.mm");
+        map.model.setURL(sourceMap.toUri().toURL());
+        NodeModel target = map.add(map.model.getRootNode(), "same-map target", false);
+        String fragment = "#" + target.getID();
+        FreeplaneUriConverter freeplane = new FreeplaneUriConverter();
+        Map<String, NodeModel> linked = addLinkedNodes(Arrays.asList(
+                fragment, "nested/../Current%20map.mm" + fragment, sourceMap.toUri() + fragment,
+                freeplane.freeplaneUriForFile(sourceMap.toUri() + fragment),
+                "http://example.test/other.mm", "https://example.test/other.mm" + fragment,
+                "//example.test/other.mm", "custom://host/other.mm", "custom:other.mm",
+                "freeplane:/other.mm", "freeplane:/%20//",
+                freeplane.freeplaneUriForFile(directory.resolve("readme.txt").toUri().toString()),
+                "notes.mm/readme.txt?download=other.mm#other.mm"));
+        map.attach();
+        Path output = directory.resolve("exported.html");
+
+        export(registeredEngine(), output);
+
+        JsonObject manifest = DynamicSvgDocumentTest.manifest(read(output));
+        linked.forEach((original, source) ->
+                assertThat(node(manifest, source).get("linkHref").getAsString()).as(original).isEqualTo(original));
+    }
+
+    private Map<String, NodeModel> addLinkedNodes(Iterable<String> links) {
+        Map<String, NodeModel> linked = new LinkedHashMap<>();
+        for (String href : links) {
+            NodeModel source = map.add(map.model.getRootNode(), "linked node", false);
+            map.hyperlink(source, href);
+            linked.put(href, source);
+        }
+        return linked;
     }
 
     @Test
@@ -574,10 +789,8 @@ public class ExportDynamicSvgTest {
         for (SvgTextOutput mode : Arrays.asList(SvgTextOutput.EMBED_FONTS, SvgTextOutput.CONVERT_TEXT_TO_SHAPES)) {
             when(map.resources.getProperty(SvgTextOutput.PROPERTY)).thenReturn(mode.name());
             map.onEdt(() -> {
-                try (MockedStatic<UITools> dialogs = dialogs(); MockedStatic<FontDetectorFactory> fonts = mockStatic(FontDetectorFactory.class)) {
-                    FontDetector detector = mock(FontDetector.class);
-                    fonts.when(FontDetectorFactory::createDefault).thenReturn(detector);
-
+                try (MockedStatic<UITools> dialogs = dialogs();
+                        MockedStatic<SvgExportFonts> fonts = SvgExportFontLayoutTest.fontDiscovery()) {
                     engine.export(Collections.singletonList(map.model.getRootNode()), output.toFile());
                 }
                 return null;

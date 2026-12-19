@@ -29,6 +29,7 @@ import java.awt.Insets;
 import java.awt.Point;
 import java.awt.Shape;
 import java.awt.Rectangle;
+import java.awt.Shape;
 
 import org.freeplane.core.ui.components.UITools;
 import org.freeplane.features.edge.EdgeStyle;
@@ -122,6 +123,10 @@ abstract class MainViewPainter{
     Point getBottomPoint() {
         return new Point(mainView.getWidth()/2, mainView.getHeight());
     }
+
+	Shape getPaintedShape() {
+		return new Rectangle(0, 0, mainView.getWidth(), mainView.getHeight());
+	}
 
 	abstract NodeGeometryModel getShapeConfiguration();
 

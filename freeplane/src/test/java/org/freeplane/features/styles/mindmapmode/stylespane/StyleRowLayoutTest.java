@@ -20,7 +20,19 @@ public class StyleRowLayoutTest {
 		final StyleRowLayout layout = new StyleRowLayout(200, 24, 0);
 
 		assertThat(layout.targetAt(new Point(layout.menu.x + 2, 12))).isEqualTo(Target.MENU);
-		assertThat(layout.targetAt(new Point(20, 12))).isEqualTo(Target.STYLE);
+		assertThat(layout.targetAt(new Point(layout.style.x + 1, 12))).isEqualTo(Target.STYLE);
+	}
+
+	@Test
+	public void identifiesAssignAndRemoveByPosition() {
+		final int height = StyleRowLayout.MENU_SIZE + StyleRowLayout.ROW_VERTICAL_PADDING;
+		final StyleRowLayout layout = new StyleRowLayout(200, height, 0);
+		final int buttonLeft = layout.menu.x - StyleRowLayout.MENU_SIZE;
+
+		assertThat(layout.targetAt(new Point(buttonLeft, height / 2))).isEqualTo(Target.ASSIGN_AND_REMOVE);
+		assertThat(layout.targetAt(new Point(buttonLeft - 1, height / 2))).isNull();
+		assertThat(layout.targetAt(new Point(layout.menu.x, height / 2))).isEqualTo(Target.MENU);
+		assertThat(layout.targetAt(new Point(buttonLeft, 0))).isNull();
 	}
 
 	@Test
@@ -29,14 +41,16 @@ public class StyleRowLayoutTest {
 
 		assertThat(layout.accelerator.width).isEqualTo(30);
 		assertThat(layout.style.x + layout.style.width).isLessThan(layout.accelerator.x);
-		assertThat(layout.accelerator.x + layout.accelerator.width + StyleRowLayout.GAP).isEqualTo(layout.edit.x);
+		assertThat(layout.accelerator.x + layout.accelerator.width + StyleRowLayout.GAP).isEqualTo(layout.assignAndRemove.x);
+		assertThat(layout.assignAndRemove.x + layout.assignAndRemove.width).isEqualTo(layout.menu.x);
+		assertThat(layout.targetAt(new Point(layout.accelerator.x + 2, 12))).isNull();
 	}
 
 	@Test
 	public void styleFillsAllRoomWhenThereIsNoAccelerator() {
 		final StyleRowLayout layout = new StyleRowLayout(200, 24, 0);
 
-		assertThat(layout.style.x + layout.style.width).isEqualTo(layout.edit.x - StyleRowLayout.GAP);
+		assertThat(layout.style.x + layout.style.width).isEqualTo(layout.assignAndRemove.x - StyleRowLayout.GAP);
 	}
 
 	@Test
@@ -52,20 +66,5 @@ public class StyleRowLayoutTest {
 
 		assertThat(layout.edge.x + layout.edge.width).isEqualTo(layout.style.x);
 		assertThat(layout.edge.width).isEqualTo(StyleRowLayout.EDGE_WIDTH);
-	}
-
-	@Test
-	public void placesEditIconJustLeftOfMenuArrow() {
-		final StyleRowLayout layout = new StyleRowLayout(200, 24, 0);
-
-		assertThat(layout.edit.x + layout.edit.width + StyleRowLayout.EDIT_GAP).isEqualTo(layout.menu.x);
-		assertThat(layout.edit.y).isEqualTo(layout.menu.y);
-	}
-
-	@Test
-	public void identifiesEditIconByPosition() {
-		final StyleRowLayout layout = new StyleRowLayout(200, 24, 0);
-
-		assertThat(layout.targetAt(new Point(layout.edit.x + 2, 12))).isEqualTo(Target.EDIT);
 	}
 }

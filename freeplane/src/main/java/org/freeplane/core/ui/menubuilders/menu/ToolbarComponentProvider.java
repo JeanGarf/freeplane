@@ -19,6 +19,7 @@ import org.freeplane.core.ui.menubuilders.action.IAcceleratorMap;
 import org.freeplane.core.ui.menubuilders.generic.Entry;
 import org.freeplane.core.ui.menubuilders.generic.EntryAccessor;
 import org.freeplane.core.ui.menubuilders.generic.ResourceAccessor;
+import org.freeplane.core.ui.svgicons.DisabledButtonIcon;
 import org.freeplane.core.ui.svgicons.FreeplaneIconFactory;
 import org.freeplane.core.ui.textchanger.TranslatedElement;
 import org.freeplane.core.ui.textchanger.TranslatedElementFactory;
@@ -71,6 +72,7 @@ public class ToolbarComponentProvider implements ComponentProvider {
 			}
 
 
+			DisabledButtonIcon.install(actionComponent);
 			component = actionComponent;
 			component.setName(action.getKey());
 		}
@@ -88,7 +90,8 @@ public class ToolbarComponentProvider implements ComponentProvider {
 			String tooltipKey = (String) entry.getAttribute("tooltip");
 			JButtonWithDropdownMenu buttonWithMenu = new JButtonWithDropdownMenu(text, icon, this::acceleratorOf);
 			IconReplacer.replaceByScaledImageIcon(buttonWithMenu);
-			if(textKey != null && ! textKey.isEmpty())
+			DisabledButtonIcon.install(buttonWithMenu);
+			if(textKey != null)
 				TranslatedElement.TEXT.setKey(buttonWithMenu, textKey);
 			TranslatedElementFactory.createTooltip(buttonWithMenu, tooltipKey);
 			for (final Entry child : entry.children()) {

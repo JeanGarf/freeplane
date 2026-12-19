@@ -362,9 +362,24 @@ public class LastOpenedList implements IMapViewChangeListener, IMapChangeListene
 		        lastOpenedList.remove(recentFile);
 		        updateMenus();
 		    });
+		selectPreviouslySelectedMap();
 		String lastMode = ResourceController.getResourceController().getProperty(LAST_MODE);
 		if(lastMode != null && ! lastMode.equals( Controller.getCurrentModeController().getModeName()))
 		    Controller.getCurrentController().selectMode(lastMode);
+	}
+
+	private void selectPreviouslySelectedMap() {
+		if (mapSelectedOnStart == null)
+			return;
+		final File file = fileOf(mapSelectedOnStart);
+		if (file == null)
+			return;
+		try {
+			tryToChangeToMapView(Compat.fileToUrl(file));
+		}
+		catch (MalformedURLException exception) {
+			LogUtils.warn(exception);
+		}
 	}
 
 	private void placeWithoutFailing(final Consumer<File> afterReopened, final RecentFile recentFile) {
@@ -378,8 +393,11 @@ public class LastOpenedList implements IMapViewChangeListener, IMapChangeListene
 
 	private List<RecentFile> notRestoredMaps(final List<URL> notRestoredMapUrls) {
 		final List<File> notRestoredFiles = new ArrayList<File>();
-		for (URL url : notRestoredMapUrls)
-			notRestoredFiles.add(new File(url.getFile()));
+		for (URL url : notRestoredMapUrls) {
+			final File file = Compat.urlToFile(url);
+			if (file != null)
+				notRestoredFiles.add(file);
+		}
 		return NotRestoredMaps.toReopen(new ArrayList<RecentFile>(lastOpenedList), this::fileOf, notRestoredFiles,
 		    mapSelectedOnStart);
 	}

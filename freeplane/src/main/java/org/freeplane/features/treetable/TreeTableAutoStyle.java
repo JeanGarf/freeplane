@@ -53,7 +53,7 @@ public class TreeTableAutoStyle {
 			public Collection<IStyle> getProperty(final NodeModel node, final StyleOption option,
 					final Collection<IStyle> currentValue) {
 				if (appliesTo.test(node) && isDefinedIn(node))
-					logicalStyleController.add(node, currentValue, style());
+					logicalStyleController.addStyleChain(node, currentValue, style(), null);
 				return currentValue;
 			}
 		});

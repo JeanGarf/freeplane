@@ -269,7 +269,7 @@ public class TreeTableEditing {
 	public static void editTableStyle(final ActionEvent event, final MapModel map, final IStyle style,
 			final EditStylesAction editStylesAction) {
 		TreeTableAppearance.ensureStylesExistIn(map);
-		editStylesAction.editStyle(event, style);
+		editStylesAction.edit(style);
 	}
 
 	private static void toggleTable(final NodeModel node) {

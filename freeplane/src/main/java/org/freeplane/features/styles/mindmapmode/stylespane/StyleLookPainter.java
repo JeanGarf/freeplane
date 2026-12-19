@@ -2,8 +2,8 @@ package org.freeplane.features.styles.mindmapmode.stylespane;
 
 import java.awt.BasicStroke;
 import java.awt.Color;
-import java.awt.Font;
 import java.awt.Graphics2D;
+import java.awt.Rectangle;
 import java.awt.RenderingHints;
 import java.awt.Shape;
 import java.awt.geom.Ellipse2D;
@@ -12,14 +12,15 @@ import java.awt.geom.Path2D;
 import java.awt.geom.Rectangle2D;
 import java.awt.geom.RoundRectangle2D;
 
+import org.freeplane.core.ui.components.UITools;
+import org.freeplane.features.cloud.CloudShape;
 import org.freeplane.features.nodestyle.NodeStyleShape;
 
 public class StyleLookPainter {
-	static final float DEFAULT_BORDER_WIDTH = 1.5f;
 	private static final float MAX_BORDER_WIDTH = 8f;
 
-	static float paintedBorderWidth(StyleLook look) {
-		return Math.max(1f, Math.min(look.borderWidth, MAX_BORDER_WIDTH));
+	static float paintedBorderWidth(StyleLook look, float scale) {
+		return Math.max(scale, Math.min(look.borderWidth, MAX_BORDER_WIDTH * scale));
 	}
 
 	public static Shape shapeIn(NodeStyleShape shape, double x, double y, double width, double height) {
@@ -38,36 +39,83 @@ public class StyleLookPainter {
 		}
 	}
 
-	public static int textInset(NodeStyleShape shape, int height) {
-		switch (shape) {
-		case oval:
-			return height / 2 + 2;
-		case wide_hexagon:
-			return height / 2;
-		case narrow_hexagon:
-			return height / 4 + 4;
-		default:
-			return 8;
-		}
-	}
-
-	public static Font fontFor(StyleLook look, Font base) {
-		final int style = (look.bold ? Font.BOLD : 0) | (look.italic ? Font.ITALIC : 0);
-		return new Font(look.fontFamily != null ? look.fontFamily : base.getFamily(), style, base.getSize());
-	}
-
-	public static void paintBackground(Graphics2D g, StyleLook look, int x, int y, int width, int height) {
+	static void paintCloud(Graphics2D g, StyleLook look, Rectangle bounds) {
+		if (look.cloudShape == null || bounds.isEmpty())
+			return;
 		final Graphics2D graphics = (Graphics2D) g.create();
 		try {
 			graphics.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-			final float borderWidth = paintedBorderWidth(look);
+			graphics.setColor(look.cloudColor);
+			graphics.fill(cloudShape(look, bounds));
+		}
+		finally {
+			graphics.dispose();
+		}
+	}
+
+	private static Shape cloudShape(StyleLook look, Rectangle bounds) {
+		final double x = bounds.getX();
+		final double right = bounds.getMaxX();
+		final double top = bounds.getY();
+		final double bottom = bounds.getMaxY();
+		final double height = bounds.getHeight();
+		final double radius = Math.min(StyleRowLayout.scaled(7), Math.min(bounds.width / 2., height / 2.));
+		switch (look.cloudShape) {
+		case RECT:
+			return bounds;
+		case ROUND_RECT:
+			return new RoundRectangle2D.Double(x, top, bounds.width, height, 2 * radius, 2 * radius);
+		default:
+			final Path2D path = new Path2D.Double();
+			path.moveTo(x + radius, top);
+			path.lineTo(right - radius, top);
+			for (int i = 0; i < 3; i++) {
+				final double start = top + i * height / 3;
+				final double end = top + (i + 1) * height / 3;
+				final double mid = (start + end) / 2;
+				if (look.cloudShape == CloudShape.ARC)
+					path.quadTo(right + radius, mid, right - radius, end);
+				else {
+					path.lineTo(right, mid);
+					path.lineTo(right - radius, end);
+				}
+			}
+			path.lineTo(x + radius, bottom);
+			path.quadTo(x, bottom, x, bottom - radius);
+			path.lineTo(x, top + radius);
+			path.quadTo(x, top, x + radius, top);
+			path.closePath();
+			return path;
+		}
+	}
+
+	public static int textInset(NodeStyleShape shape, int height, float scale) {
+		switch (shape) {
+		case oval:
+			return height / 2 + Math.round(2 * scale);
+		case wide_hexagon:
+			return height / 2;
+		case narrow_hexagon:
+			return height / 4 + Math.round(4 * scale);
+		default:
+			return Math.round(8 * scale);
+		}
+	}
+
+	public static void paintBackground(Graphics2D g, StyleLook look, int x, int y, int width, int height, float scale) {
+		final Graphics2D graphics = (Graphics2D) g.create();
+		try {
+			graphics.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+			final float borderWidth = paintedBorderWidth(look, scale);
 			final double inset = borderWidth / 2;
 			final Shape shape = shapeIn(look.shape, x + inset, y + inset, width - 2 * inset - 1, height - 2 * inset - 1);
 			if (look.background != null) {
 				graphics.setColor(look.background);
 				graphics.fill(shape);
 			}
-			graphics.setStroke(new BasicStroke(borderWidth));
+			final int[] dash = look.borderDash.pattern;
+			graphics.setStroke(dash.length == 0 ? new BasicStroke(borderWidth)
+			        : UITools.createStroke(borderWidth, dash, BasicStroke.JOIN_MITER));
 			if (look.shape == NodeStyleShape.fork) {
 				graphics.setColor(underlineColor(look));
 				final double lineY = StyleEdgePainter.attachmentY(NodeStyleShape.fork, y, height, borderWidth);

@@ -26,8 +26,12 @@ import org.freeplane.features.edge.EdgeAttachment;
 import java.awt.Insets;
 import java.awt.Point;
 import java.awt.Stroke;
+import java.awt.geom.Path2D;
+import java.awt.geom.Rectangle2D;
 
+import org.freeplane.api.Dash;
 import org.freeplane.core.ui.components.UITools;
+import org.freeplane.features.edge.EdgeStyle;
 import org.freeplane.features.nodestyle.NodeGeometryModel;
 import org.freeplane.features.treetable.TreeTableGridStyles;
 
@@ -78,17 +82,24 @@ class ForkPainter extends ShapedPainter {
 
 	@Override
 	void paintNodeShape(final Graphics2D g) {
-		if (TreeTableGridStyles.hasLineBelowDrawnByGrid(mainView.getNodeView().getNode()))
-			return;
-		final Stroke oldStroke = g.getStroke();
-		g.setStroke(UITools.createStroke(mainView.getPaintedBorderWidth(), mainView.getDash().pattern, BasicStroke.JOIN_MITER));
 		final Color oldColor = g.getColor();
-		Color borderColor = mainView.getBorderColor();
-		g.setColor(borderColor);
-		Point leftLinePoint = getLeftPoint();
-		g.drawLine(leftLinePoint.x, leftLinePoint.y, leftLinePoint.x + mainView.getWidth(), leftLinePoint.y);
+		final int borderWidth = mainView.getPaintedBorderWidth();
+		final Dash dash = mainView.getDash();
+		final Point leftLinePoint = getLeftPoint();
+		g.setColor(mainView.getBorderColor());
+		if (dash == Dash.SOLID && EdgeStyle.EDGESTYLE_SHARP_LINEAR.equals(mainView.getNodeView().getEdgeStyle())) {
+			// Use the same path fill as the sharp linear edge so both sides of the join rasterize alike.
+			final Rectangle2D underline = new Rectangle2D.Float(leftLinePoint.x, leftLinePoint.y - borderWidth / 2f,
+					mainView.getWidth(), borderWidth);
+			g.fill(new Path2D.Float(underline));
+		}
+		else {
+			final Stroke oldStroke = g.getStroke();
+			g.setStroke(UITools.createStroke(borderWidth, dash.pattern, BasicStroke.JOIN_MITER));
+			g.drawLine(leftLinePoint.x, leftLinePoint.y, leftLinePoint.x + mainView.getWidth(), leftLinePoint.y);
+			g.setStroke(oldStroke);
+		}
 		g.setColor(oldColor);
-		g.setStroke(oldStroke);
     }
 
     @Override

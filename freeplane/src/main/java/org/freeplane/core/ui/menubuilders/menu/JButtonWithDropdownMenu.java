@@ -12,8 +12,7 @@ import javax.swing.JPopupMenu;
 import javax.swing.KeyStroke;
 import javax.swing.SwingConstants;
 
-import org.freeplane.core.ui.AFreeplaneAction;
-import org.freeplane.core.ui.components.JAutoCheckBoxMenuItem;
+import org.freeplane.core.ui.svgicons.DisabledButtonIcon;
 
 public class JButtonWithDropdownMenu extends JButton {
 	private static final long serialVersionUID = 1L;
@@ -44,10 +43,8 @@ public class JButtonWithDropdownMenu extends JButton {
 	}
 
 	public JMenuItem addMenuAction(Action a) {
-		final JMenuItem item = a instanceof AFreeplaneAction && ((AFreeplaneAction) a).isSelectable()
-		        ? menu.add(new JAutoCheckBoxMenuItem((AFreeplaneAction) a))
-		        : menu.add(a);
-		actionItems.add(item);
+		JMenuItem item = menu.add(a);
+		DisabledButtonIcon.install(item);
 		return item;
 	}
 

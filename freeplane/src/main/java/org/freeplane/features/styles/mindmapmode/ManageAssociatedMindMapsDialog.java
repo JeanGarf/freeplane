@@ -12,7 +12,6 @@ import java.util.function.Supplier;
 import java.util.stream.Stream;
 
 import javax.swing.AbstractAction;
-import javax.swing.JCheckBox;
 import javax.swing.JButton;
 import javax.swing.JDialog;
 import org.freeplane.api.swing.JFileChooser;
@@ -54,25 +53,12 @@ public class ManageAssociatedMindMapsDialog{
         Frame owner = UITools.getCurrentFrame();
         dialog = new JDialog(owner);
         FormBuilder formBuilder = FormBuilder.create().columns("p, 3dlu, fill:3dlu:grow, 3dlu, p")
-                .rows("p, 3dlu, p, 3dlu, p, 24dlu, p, 3dlu, p, 3dlu, p");
-        templateFollowing = new TemplateFollowing(new TemplateFollowing.Properties() {
-            @Override
-            public String get(String key) {
-                return MapStyle.getController().getProperty(map, key);
-            }
-
-            @Override
-            public void set(String key, String value) {
-                MapStyle.getController().setProperty(map, key, value);
-            }
-        });
+                .rows("p, 3dlu, p, 24dlu, p, 3dlu, p, 3dlu, p");
         formBuilder.add(TextUtils.getText("followed_map")).xy(1,  1);
-        followTemplateCheckBox = new JCheckBox(TextUtils.getText("follow_associated_template"));
-        formBuilder.add(followTemplateCheckBox).xyw(3, 1, 3);
-        followedMapField = createReadOnlyField();
-        formBuilder.add(followedMapField).xy(3, 3);
-        changeFollowedMapButton = createChangeMapButton(MapStyleModel.FOLLOWED_TEMPLATE_LOCATION_PROPERTY, "select_followed_map", followedMapField);
-        formBuilder.add(changeFollowedMapButton).xy(5, 3);
+        JTextField followedMapField = createReadOnlyField();
+        formBuilder.add(followedMapField).xy(3, 1);
+        JButton changeFollowedMapButton = createChangeMapButton(MapStyleModel.FOLLOWED_TEMPLATE_LOCATION_PROPERTY, "select_followed_map", followedMapField);
+        formBuilder.add(changeFollowedMapButton).xy(5, 1);
         JButton openFollowedMapButton = createOpenButton(() -> followedMapLocation);
         JButton copyStylesFromFollowedMapButton = createCopyStylesButton(() -> followedMapLocation);
         JButton replaceStylesFromFollowedMapButton = createReplaceStylesButton(() -> followedMapLocation);
@@ -81,9 +67,9 @@ public class ManageAssociatedMindMapsDialog{
         formBuilder.addBar(openFollowedMapButton, copyStylesFromFollowedMapButton, 
                 replaceStylesFromFollowedMapButton, unfolowButton).xyw(1, 5, 5);
         
-        formBuilder.add(TextUtils.getText("associated_template")).xy(1,  7);
+        formBuilder.add(TextUtils.getText("associated_template")).xy(1,  5);
         JTextField associatedMapField = createReadOnlyField();
-        formBuilder.add(associatedMapField).xy(3, 7);
+        formBuilder.add(associatedMapField).xy(3, 5);
         JButton changeAssosiatedMapButton = createChangeMapButton(MapStyleModel.ASSOCIATED_TEMPLATE_LOCATION_PROPERTY, "select_associated_template", associatedMapField);
         formBuilder.add(changeAssosiatedMapButton).xy(5, 7);
         JButton openAssociatedMapButton = createOpenButton(() -> associatedMapLocation);
@@ -94,7 +80,7 @@ public class ManageAssociatedMindMapsDialog{
                 replaceStylesFromAssociatedMapButton).xyw(1, 9, 5);
         
         JButton closeButton = createCloseMapButton();
-        formBuilder.add(closeButton).xyw(1, 11, 5, "r,c");
+        formBuilder.add(closeButton).xyw(1, 9, 5, "r,c");
 
         updateAssociatedMap(MapStyleModel.FOLLOWED_TEMPLATE_LOCATION_PROPERTY, followedMapField, TextUtils.getText("no_map_followed"));      
         updateAssociatedMap(MapStyleModel.ASSOCIATED_TEMPLATE_LOCATION_PROPERTY, associatedMapField, TextUtils.getText("no_template_associated"));      
@@ -151,7 +137,7 @@ public class ManageAssociatedMindMapsDialog{
             MapStyle.getController().setProperty(map, MapStyleModel.FOLLOWED_TEMPLATE_LOCATION_PROPERTY, null);
             MapStyle.getController().setProperty(map, MapStyleModel.FOLLOWED_MAP_LAST_TIME, null);
             showText(followedMapField, TextUtils.getText("no_map_followed"));
-            refreshFollowingState();
+            enableButtons(followedMapButtons, false);
         });
         return unfolowButton;
     }

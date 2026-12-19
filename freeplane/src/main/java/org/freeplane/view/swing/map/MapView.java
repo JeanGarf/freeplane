@@ -1370,12 +1370,21 @@ public class MapView extends JPanel implements Printable, Autoscroll, IMapChange
     }
 
     public ConnectorView detectConnectorControlPoint(final Point p) {
-        if (arrowLinkViews == null) {
-            return null;
-        }
-        for (final ILinkView arrowView : arrowLinkViews) {
-            if (arrowView instanceof ConnectorView && ((ConnectorView) arrowView).controlPointAt(p) != null) {
-                return (ConnectorView) arrowView;
+        final ConnectorView view = selectedConnectorView();
+        return view != null && view.controlPointAt(p) != null ? view : null;
+    }
+
+    public ConnectorView detectSelectedConnector(final Point p) {
+        final ConnectorView view = selectedConnectorView();
+        return view != null && view.detectCollision(p, false) ? view : null;
+    }
+
+    private ConnectorView selectedConnectorView() {
+        final ConnectorModel selected = ConnectorView.selectedConnector(this);
+        if (selected != null && arrowLinkViews != null) {
+            for (final ILinkView arrowView : arrowLinkViews) {
+                if (arrowView instanceof ConnectorView && arrowView.getConnector() == selected)
+                    return (ConnectorView) arrowView;
             }
         }
         return null;
@@ -2617,6 +2626,10 @@ public class MapView extends JPanel implements Printable, Autoscroll, IMapChange
 		return new Point(x, y);
 	}
 
+	public boolean paintsConnectorsBehindNodes() {
+		return paintConnectorsBehind;
+	}
+
 	@Override
 	protected void paintChildren(final Graphics g) {
 	    final PaintingMode paintModes[];
@@ -2694,8 +2707,10 @@ public class MapView extends JPanel implements Printable, Autoscroll, IMapChange
 		finally{
 			g2.setColor(color);
 		}
-		for (final NodeView selected : getSelection()) {
-			highlightSelected(g2, selected, paintModes);
+		if (!ConnectorView.showsControlPoints(this)) {
+			for (final NodeView selected : getSelection()) {
+				highlightSelected(g2, selected, paintModes);
+			}
 		}
     }
 
@@ -2849,7 +2864,7 @@ public class MapView extends JPanel implements Printable, Autoscroll, IMapChange
 	}
 
 	private void paintSelecteds(final Graphics2D g) {
-		if (!MapView.drawsRectangleForSelection || isPrinting()) {
+		if (!MapView.drawsRectangleForSelection || isPrinting() || ConnectorView.showsControlPoints(this)) {
 			return;
 		}
 		final Color c = g.getColor();

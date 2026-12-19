@@ -33,6 +33,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.URL;
 import java.text.MessageFormat;
+import java.util.List;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Enumeration;
@@ -179,7 +180,7 @@ class OptionPanel {
 			}
 		}
 		for (final PropertyPane pane : propertyPanes)
-			CollapsibleSections.install(pane, "preferences");
+			CollapsibleSections.install(pane, "preferences", () -> {});
 		tabbedPane.addChangeListener(new ChangeListener() {
 			@Override
 			public void stateChanged(final ChangeEvent event) {

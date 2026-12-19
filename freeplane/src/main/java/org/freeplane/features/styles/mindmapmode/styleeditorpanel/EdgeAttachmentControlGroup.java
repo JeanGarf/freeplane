@@ -54,8 +54,8 @@ public class EdgeAttachmentControlGroup implements ControlGroup {
 
 		@Override
 		void adjustForStyle(NodeModel node) {
-			StylePropertyAdjuster.adjustPropertyControl(node, mSetEdgeAttachment);
-			StylePropertyAdjuster.adjustPropertyControl(node, mEdgeAttachment);
+			StylePropertyAdjuster.adjustPropertyControl(node, mSetEdgeAttachment, false);
+			StylePropertyAdjuster.adjustPropertyControl(node, mEdgeAttachment, false);
 		}
 	}
 
