@@ -56,6 +56,7 @@ import javax.swing.KeyStroke;
 import javax.swing.ListCellRenderer;
 import javax.swing.ListSelectionModel;
 import javax.swing.SwingUtilities;
+import javax.swing.ToolTipManager;
 import javax.swing.UIManager;
 import javax.swing.JViewport;
 import javax.swing.text.Position;
@@ -152,9 +153,7 @@ public class StylesPanel extends JPanel implements INodeSelectionListener, INode
 		list.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
 		list.setCellRenderer(new StyleRow());
 		list.setFixedCellHeight(-1);
-		final NodeTooltipManager tooltipManager = NodeTooltipManager.getSharedInstance();
-		tooltipManager.registerComponent(list);
-		tooltipManager.ignoreGlobalShowTooltipOption(list);
+		useOnlyNodeTooltipManager();
 		final MouseAdapter mouseHandler = new MouseAdapter() {
 			@Override
 			public void mouseEntered(MouseEvent e) {
@@ -188,6 +187,13 @@ public class StylesPanel extends JPanel implements INodeSelectionListener, INode
 		add(scrollPane, BorderLayout.CENTER);
 		add(createManageButtonBar(), BorderLayout.NORTH);
 		reloadStyles();
+	}
+
+	private void useOnlyNodeTooltipManager() {
+		ToolTipManager.sharedInstance().unregisterComponent(list);
+		final NodeTooltipManager tooltipManager = NodeTooltipManager.getSharedInstance();
+		tooltipManager.registerComponent(list);
+		tooltipManager.ignoreGlobalShowTooltipOption(list);
 	}
 
 	private JComponent createManageButtonBar() {
@@ -814,8 +820,11 @@ public class StylesPanel extends JPanel implements INodeSelectionListener, INode
 				    TextUtils.getText("styles_panel.assign_and_remove_overriding_local_formatting"));
 			final int modifications = modificationsOf(model.get(index).style);
 			final Rectangle marker = StyleModificationMarker.boundsIn(rowLayout.style);
-			if (modifications > 0 && marker.contains(inCell))
-				return tooltip(cell, marker, LocalModificationMenu.hintedTooltipFor(modifications));
+			if (modifications > 0 && marker.contains(inCell)) {
+				final String text = tooltip(cell, marker, LocalModificationMenu.hintedTooltipFor(modifications));
+				positionBadgeTooltip(text);
+				return text;
+			}
 			for (PreviewSection section : layout.sections) {
 				final Rectangle bounds = layout.sectionBounds(section);
 				if (section.clipped && bounds.contains(inCell)) {
@@ -836,6 +845,16 @@ public class StylesPanel extends JPanel implements INodeSelectionListener, INode
 		public Point getToolTipLocation(MouseEvent event) {
 			positionTooltipAt(event);
 			return tooltipLocation;
+		}
+
+		private void positionBadgeTooltip(String text) {
+			if (!isShowing())
+				return;
+			final JToolTip tip = createToolTip();
+			tip.setTipText(text);
+			final int above = tooltipBounds.y - tip.getPreferredSize().height;
+			final int screenTop = UITools.getAvailableScreenBounds(this).y - getLocationOnScreen().y;
+			tooltipLocation.y = above >= screenTop ? above : tooltipBounds.y + tooltipBounds.height;
 		}
 
 		private void positionTooltipAt(MouseEvent event) {
