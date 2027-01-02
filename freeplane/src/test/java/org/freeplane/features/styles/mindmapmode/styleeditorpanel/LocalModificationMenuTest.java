@@ -91,6 +91,7 @@ public class LocalModificationMenuTest {
             assertThat(LocalModificationTracker.countFor(primary)).isEqualTo(1);
             assertThat(LocalModificationTracker.countFor(secondary)).isZero();
             assertThat(itemLabels(menu)).containsExactly(FONT_SIZE);
+            assertThat(revertAll(menu).getToolTipText()).isEqualTo("format_panel.local_modifications_revert_all");
             assertThat(LocalModificationMenu.createMenu(secondary)).isNull();
         });
     }
@@ -99,7 +100,8 @@ public class LocalModificationMenuTest {
     public void revertsOneListedPropertyOnAllSelectedNodes() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             final ControlGroup[] controls = publishFormatProperties();
-            final JLayer<JComponent> formatBadge = StyleBoxModificationLayer.wrap(new JComboBox<>(), () -> primary);
+            final StyleBoxModificationLayer layer = new StyleBoxModificationLayer(() -> primary, UITools.DEFAULT_SCALER);
+            final JLayer<JComponent> formatBadge = layer.wrap(new JComboBox<>());
             formatBadge.setSize(240, 32);
             final StylesPanel styles = fixture.openStylesPanel();
             final JList<?> rows = styleRows(styles);
@@ -110,7 +112,7 @@ public class LocalModificationMenuTest {
                         displayed.set(LocalModificationMenu.createMenu(call.getArgument(3)));
                         return null;
                     });
-                final Rectangle formatMarker = StyleBoxModificationLayer.markerBounds(formatBadge);
+                final Rectangle formatMarker = layer.markerBounds(formatBadge);
                 formatBadge.getUI().eventDispatched(press(formatBadge, formatMarker.x + 1, formatMarker.y + 1), formatBadge);
                 revert(displayed.get(), FONT_SIZE).doClick(0);
                 assertOnlySelectedLocalSizesWereCleared();
@@ -144,7 +146,7 @@ public class LocalModificationMenuTest {
             NodeStyleModel.getModel(secondary).setFontSize(24);
             for (ControlGroup control : controls)
                 control.setStyle(primary, true);
-            ((JButton) ((JPanel) menu.getComponent(0)).getComponent(1)).doClick(0);
+            revertAll(menu).doClick(0);
 
             assertThat(NodeStyleModel.getModel(primary).isBold()).isNull();
             assertThat(NodeStyleModel.getModel(secondary).isBold()).isNull();
@@ -153,6 +155,10 @@ public class LocalModificationMenuTest {
             assertThat(NodeStyleModel.getFontSize(withoutLocalSize)).isNull();
             assertThat(EdgeModel.getModel(secondary).getColor()).isEqualTo(Color.BLUE);
         });
+    }
+
+    private static JButton revertAll(JPopupMenu menu) {
+        return (JButton) ((JPanel) menu.getComponent(0)).getComponent(1);
     }
 
     private ControlGroup[] publishFormatProperties() {

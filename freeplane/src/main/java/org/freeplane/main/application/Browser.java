@@ -8,6 +8,7 @@ import java.net.URISyntaxException;
 import java.net.URLDecoder;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.function.Consumer;
 
 import org.freeplane.core.resources.ResourceController;
 import org.freeplane.core.util.Compat;
@@ -33,13 +34,17 @@ public class Browser {
         if (openFolderWithConfiguredCommand(link)) {
             return;
         }
+        openDocument(link, failure -> LogUtils.warn("Failed to start Windows browser helper", failure));
+    }
+
+    void openDocument(Hyperlink link, Consumer<IOException> onLauncherFailure) {
         if (shouldUseWindowsShellLauncher()) {
             try {
                 openDocumentWithWindowsShellLauncher(link);
                 return;
             }
             catch (IOException e) {
-                LogUtils.warn("Failed to start Windows browser helper", e);
+                onLauncherFailure.accept(e);
             }
         }
         openDocumentDirect(link);

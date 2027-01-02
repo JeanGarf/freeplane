@@ -30,13 +30,8 @@ public class JRestrictedSizeScrollPane extends JScrollPane {
     }
 
 	public JRestrictedSizeScrollPane(Component view) {
-	    this(view, true);
-    }
-
-	public JRestrictedSizeScrollPane(Component view, boolean forcesViewToViewportSize) {
 	    super(view);
-	    if(forcesViewToViewportSize)
-	    	getViewport().addComponentListener(new SizeChanger());
+	    getViewport().addComponentListener(new SizeChanger());
     }
 
     @Override

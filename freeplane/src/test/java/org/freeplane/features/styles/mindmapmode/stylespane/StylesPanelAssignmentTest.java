@@ -5,6 +5,7 @@ import static org.freeplane.features.styles.mindmapmode.stylespane.StylesPanelTe
 import static org.freeplane.features.styles.mindmapmode.stylespane.StylesPanelTestSupport.click;
 import static org.freeplane.features.styles.mindmapmode.stylespane.StylesPanelTestSupport.clickAssignAndRemove;
 import static org.freeplane.features.styles.mindmapmode.stylespane.StylesPanelTestSupport.clickPreview;
+import static org.freeplane.features.styles.mindmapmode.stylespane.StylesPanelTestSupport.focus;
 import static org.freeplane.features.styles.mindmapmode.stylespane.StylesPanelTestSupport.followSelection;
 import static org.freeplane.features.styles.mindmapmode.stylespane.StylesPanelTestSupport.menuItem;
 import static org.freeplane.features.styles.mindmapmode.stylespane.StylesPanelTestSupport.paintRow;
@@ -33,6 +34,7 @@ import java.awt.image.BufferedImage;
 import java.util.Arrays;
 import java.util.Collections;
 
+import javax.accessibility.AccessibleContext;
 import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.JList;
@@ -46,6 +48,7 @@ import org.freeplane.api.LengthUnit;
 import org.freeplane.api.Quantity;
 import org.freeplane.core.resources.ResourceController;
 import org.freeplane.core.resources.TranslatedObject;
+import org.freeplane.core.ui.components.UITools;
 import org.freeplane.features.edge.EdgeModel;
 import org.freeplane.features.map.NodeModel;
 import org.freeplane.features.nodelocation.LocationModel;
@@ -61,6 +64,7 @@ import org.freeplane.features.styles.MapStyleModel;
 import org.freeplane.features.styles.StyleFactory;
 import org.freeplane.features.styles.mindmapmode.MLogicalStyleController;
 import org.freeplane.features.styles.mindmapmode.styleeditorpanel.LocalModificationTracker;
+import org.freeplane.features.styles.mindmapmode.stylespane.StylesPanelTestSupport.RecordingStylesPanel;
 import org.freeplane.features.text.DetailModel;
 import org.freeplane.features.text.TextController;
 import org.freeplane.main.mindmapmode.stylemode.EditStylesAction;
@@ -75,13 +79,18 @@ public class StylesPanelAssignmentTest {
     private static final String MAP_CONDITIONAL_ICON = "styleAssignmentMapConditional";
     private static final String LEVEL_ICON = "styleAssignmentLevel";
     private StyleAssignmentTestFixture fixture;
+    private static final int PANEL_HEIGHT = 300;
     private StylesPanel panel;
+    private RecordingStylesPanel uut;
     private JList<StyleListItem> list;
     private JViewport viewport;
+
+    private StyleRowMetrics rowMetrics;
 
     @Before
     public void setUp() {
         fixture = new StyleAssignmentTestFixture();
+        rowMetrics = new StyleRowMetrics();
     }
 
     @After
@@ -145,6 +154,20 @@ public class StylesPanelAssignmentTest {
             fixture.select();
             editStyles.doClick(0);
             verify(edit).edit(null);
+        });
+    }
+
+    @Test
+    public void stylesListExposesTheAccessibleRoleAndNameOfAStyleRow() throws Exception {
+        final IStyle style = fixture.addStyle("Example");
+
+        SwingUtilities.invokeAndWait(() -> {
+            final JList<StyleListItem> list = styleList(fixture.openStylesPanel());
+            final int row = rowFor(list, style);
+            final AccessibleContext child = list.getAccessibleContext().getAccessibleChild(row).getAccessibleContext();
+
+            assertThat(child.getAccessibleRole()).isNotNull();
+            assertThat(child.getAccessibleName()).isEqualTo(style.toString());
         });
     }
 
@@ -253,7 +276,7 @@ public class StylesPanelAssignmentTest {
             final JList<StyleListItem> list = styleList(fixture.openStylesPanel());
             final int index = rowFor(list, assigned);
             final Rectangle cell = list.getCellBounds(index, index);
-            final int buttonX = cell.x + cell.width - StyleRowLayout.ROW_INSET - 3 * StyleRowLayout.MENU_SIZE / 2;
+            final int buttonX = cell.x + cell.width - rowMetrics.rowInset - 3 * rowMetrics.menuSize / 2;
             final MouseEvent hover = new MouseEvent(list, MouseEvent.MOUSE_MOVED, 0, 0,
                 buttonX, cell.y + cell.height / 2, 0, false);
             assertThat(list.getToolTipText(hover)).isEqualTo(ASSIGN_AND_REMOVE);
@@ -295,8 +318,8 @@ public class StylesPanelAssignmentTest {
             final int row = rowFor(list, conditional);
             final int otherRow = rowFor(list, other);
             final Rectangle icon = assertAssignmentIcon(list, conditional, MAP_CONDITIONAL_ICON, "actual_map_styles");
-            final int inset = StyleRowLayout.scaled(2);
-            final int y = StyleRowLayout.ROW_INSET;
+            final int inset = rowMetrics.scaler.scale(2);
+            final int y = rowMetrics.rowInset;
             final int markerColor = paintRow(renderer(list, row), list.getCellBounds(row, row)).getRGB(inset, y);
             final Component notCurrent = renderer(list, otherRow);
             assertThat(paintRow(notCurrent, list.getCellBounds(otherRow, otherRow)).getRGB(inset, y)).isNotEqualTo(markerColor);
@@ -331,7 +354,7 @@ public class StylesPanelAssignmentTest {
             assertAssignmentIcon(list, nodeConditional, NODE_CONDITIONAL_ICON, "actual_node_styles");
             assertAssignmentIcon(list, mapConditional, MAP_CONDITIONAL_ICON, "actual_map_styles");
             assertAssignmentIcon(list, automatic, LEVEL_ICON, "automatic_layout");
-            final int size = StyleRowLayout.scaled(14);
+            final int size = rowMetrics.scaler.scale(14);
             final int[] iconImages = Arrays.asList(EXPLICIT_ICON, NODE_CONDITIONAL_ICON, MAP_CONDITIONAL_ICON, LEVEL_ICON).stream()
                 .map(icon -> assignmentIconOnWhite(icon, size).getRGB(0, 0, size, size, null, 0, size))
                 .mapToInt(Arrays::hashCode).toArray();
@@ -339,8 +362,8 @@ public class StylesPanelAssignmentTest {
             assertNoAssignmentIcon(list, unassigned);
             final int explicitRow = rowFor(list, explicit);
             assertThat(list.getSelectedIndices()).containsExactly(explicitRow);
-            final int inset = StyleRowLayout.scaled(2);
-            final int y = StyleRowLayout.ROW_INSET;
+            final int inset = rowMetrics.scaler.scale(2);
+            final int y = rowMetrics.rowInset;
             final int marker = paintRow(renderer(list, explicitRow), list.getCellBounds(explicitRow, explicitRow)).getRGB(inset, y);
             for (IStyle other : Arrays.asList(nodeConditional, mapConditional, automatic, unassigned)) {
                 final int row = rowFor(list, other);
@@ -484,13 +507,14 @@ public class StylesPanelAssignmentTest {
     }
 
     private static Rectangle assertAssignmentIcon(JList<StyleListItem> list, IStyle style, String iconName, String sourceName) {
+        final StyleRowMetrics rowMetrics = new StyleRowMetrics();
         final int row = rowFor(list, style);
         final Rectangle cell = list.getCellBounds(row, row);
         final Component renderer = renderer(list, row);
         assertThat(renderer.getAccessibleContext().getAccessibleName()).isEqualTo(style + " — " + sourceName);
         final BufferedImage painted = paintRow(renderer, cell);
-        final Rectangle preview = new StyleRowLayout(cell.width, cell.height, 0).style;
-        final int size = StyleRowLayout.scaled(14);
+        final Rectangle preview = new StyleRowLayout(cell.width, cell.height, 0, rowMetrics).style;
+        final int size = rowMetrics.scaler.scale(14);
         final BufferedImage icon = assignmentIconOnWhite(iconName, size);
         final int[] expected = icon.getRGB(0, 0, size, size, null, 0, size);
         assertThat(Arrays.stream(expected).anyMatch(pixel -> pixel == 0xff242424)).isTrue();
@@ -503,16 +527,17 @@ public class StylesPanelAssignmentTest {
     }
 
     private static void assertNoAssignmentIcon(JList<StyleListItem> list, IStyle style) {
+        final StyleRowMetrics rowMetrics = new StyleRowMetrics();
         final int row = rowFor(list, style);
         final Rectangle cell = list.getCellBounds(row, row);
         final Component renderer = renderer(list, row);
         assertThat(renderer.getAccessibleContext().getAccessibleName()).isEqualTo(style.toString());
-        final Rectangle preview = new StyleRowLayout(cell.width, cell.height, 0).style;
+        final Rectangle preview = new StyleRowLayout(cell.width, cell.height, 0, rowMetrics).style;
         final BufferedImage painted = paintRow(renderer, cell);
         // Sample inside the preview border where the assignment icon would appear.
-        final int sourceAreaWidth = StyleRowLayout.scaled(28);
-        final int sourceAreaX = preview.x + preview.width - sourceAreaWidth - StyleRowLayout.scaled(4);
-        final int halfHeight = StyleRowLayout.scaled(4);
+        final int sourceAreaWidth = rowMetrics.scaler.scale(28);
+        final int sourceAreaX = preview.x + preview.width - sourceAreaWidth - rowMetrics.scaler.scale(4);
+        final int halfHeight = rowMetrics.scaler.scale(4);
         final int[] pixels = painted.getRGB(sourceAreaX, preview.y + preview.height / 2 - halfHeight,
             sourceAreaWidth, 2 * halfHeight, null, 0, sourceAreaWidth);
         assertThat(Arrays.stream(pixels).anyMatch(pixel -> pixel == 0xff242424))
@@ -546,13 +571,226 @@ public class StylesPanelAssignmentTest {
     }
 
     @Test
+    public void clickingPanelFocusesAndRevealsCurrentStyle() throws Exception {
+        final IStyle first = fixture.addStyle("First");
+        addStylesToFillPanel();
+        final IStyle current = fixture.addStyle("Current");
+        final NodeModel levels = new NodeModel(fixture.map);
+        final int levelCount = fixture.mapStyles.getNodeStyles().size() - 1;
+        for (int i = 0; i < levelCount; i++)
+            levels.insert(new NodeModel(fixture.map));
+        when(fixture.mapStyles.getStyleNodeGroup(fixture.map, MapStyleModel.STYLES_AUTOMATIC_LAYOUT)).thenReturn(levels);
+        SwingUtilities.invokeAndWait(() -> {
+            openClickPanel(current);
+            assertThat(followSelection(uut).isSelected()).isFalse();
+            final Rectangle padding = cell(first);
+            final int separator = rowFor(list, first) + 1;
+            assertThat(list.getModel().getElementAt(separator).isBlank()).isTrue();
+            final Rectangle blank = list.getCellBounds(separator, separator);
+            final Rectangle heading = list.getCellBounds(0, 0);
+            assertThat(list.getModel().getElementAt(0).isHeader()).isTrue();
+            final JComponent toolbar = (JComponent) followSelection(uut).getParent();
+
+            assertPanelClickReveals(current, list, list.getWidth() / 2, heading.y + heading.height / 2);
+            assertPanelClickReveals(current, list, list.getWidth() / 2, blank.y + blank.height / 2);
+            assertPanelClickReveals(current, list, list.getWidth() / 2, padding.y);
+            assertPanelClickReveals(current, toolbar, toolbar.getWidth() - 2, toolbar.getHeight() / 2);
+        });
+    }
+
+    private void openClickPanel(IStyle current) {
+        if (current != null)
+            LogicalStyleModel.createExtension(fixture.selected).setStyle(current);
+        uut = new RecordingStylesPanel(fixture.mode);
+        list = uut.styles;
+        viewport = (JViewport) list.getParent();
+        uut.setSize(600, PANEL_HEIGHT);
+        uut.doLayout();
+        followSelection(uut).getParent().doLayout();
+        viewport.getParent().doLayout();
+        viewport.doLayout();
+    }
+
+    private void assertPanelClickReveals(IStyle current, JComponent source, int x, int y) {
+        viewport.setViewPosition(new Point());
+        assertThat(viewport.getViewRect().intersects(cell(current))).isFalse();
+        assertThat(source.getVisibleRect().contains(x, y)).isTrue();
+        assertThat(SwingUtilities.getDeepestComponentAt(source, x, y)).isSameAs(source);
+
+        clickAndGrantListFocus(source, x, y);
+        assertCurrentStyleFocusedAndVisible(current);
+        uut.loseListFocus();
+    }
+
+    private void clickAndGrantListFocus(JComponent source, int x, int y) {
+        int requests = uut.focusRequests;
+        click(source, x, y);
+        assertThat(uut.focusRequests).isEqualTo(requests + 1);
+        uut.gainListFocus();
+    }
+
+    private void assertCurrentStyleFocusedAndVisible(IStyle current) {
+        assertThat(viewport.getViewRect().contains(cell(current))).isTrue();
+        assertThat(topBorder(list, rowFor(list, current)))
+            .contains(list.getSelectionForeground().getRGB(), list.getSelectionBackground().getRGB());
+        assertThat(list.getSelectedValue().style).isEqualTo(current);
+        assertThat(LogicalStyleModel.getStyle(fixture.selected)).isEqualTo(current);
+    }
+
+    @Test
+    public void clickingPanelAfterHoverFocusesAndRevealsCurrentStyle() throws Exception {
+        final IStyle other = fixture.addStyle("Other");
+        addStylesToFillPanel();
+        final IStyle current = fixture.addStyle("Current");
+        SwingUtilities.invokeAndWait(() -> {
+            openClickPanel(current);
+            viewport.setViewPosition(new Point());
+            final Rectangle preview = cell(other);
+            mouse(list, MouseEvent.MOUSE_ENTERED, preview.getCenterX(), preview.getCenterY());
+            assertThat(topBorder(list, rowFor(list, other))).containsOnly(list.getForeground().getRGB());
+            assertThat(uut.focusRequests).isZero();
+
+            assertThat(viewport.getViewRect().intersects(cell(current))).isFalse();
+
+            clickAndGrantListFocus(list, list.getWidth() / 2, preview.y);
+
+            assertCurrentStyleFocusedAndVisible(current);
+        });
+    }
+
+    @Test
+    public void clickingPaddingAfterScrollingPastHoveredCurrentStyleRestoresDashedFocus() throws Exception {
+        final IStyle current = fixture.addStyle("Current");
+        fixture.addStyle("Between 1");
+        fixture.addStyle("Between 2");
+        final IStyle other = fixture.addStyle("Other");
+        addStylesToFillPanel();
+        SwingUtilities.invokeAndWait(() -> {
+            openClickPanel(current);
+            final Rectangle preview = cell(current);
+            final int x = (int) preview.getCenterX();
+            final int y = (int) preview.getCenterY();
+            mouse(list, MouseEvent.MOUSE_ENTERED, x, y);
+            assertThat(topBorder(list, rowFor(list, current))).containsOnly(list.getSelectionForeground().getRGB());
+            final int padding = cell(other).y;
+            viewport.setViewPosition(new Point(0, padding - y));
+            assertThat(viewport.getViewPosition().y + y).isEqualTo(padding);
+            assertThat(viewport.getViewRect().intersects(preview)).isFalse();
+            assertThat(uut.focusRequests).isZero();
+
+            clickAndGrantListFocus(list, x, padding);
+
+            assertCurrentStyleFocusedAndVisible(current);
+        });
+    }
+
+    @Test
+    public void clickingPanelAfterHoverReturnsFocusToCurrentStyle() throws Exception {
+        final IStyle current = fixture.addStyle("Current");
+        final IStyle other = fixture.addStyle("Other");
+        SwingUtilities.invokeAndWait(() -> {
+            openClickPanel(current);
+            final Rectangle preview = cell(other);
+            final int x = (int) preview.getCenterX();
+            final int padding = preview.y;
+            uut.gainListFocus();
+            assertCurrentStyleFocusedAndVisible(current);
+
+            mouse(list, MouseEvent.MOUSE_MOVED, x, preview.getCenterY());
+            assertThat(topBorder(list, rowFor(list, other))).containsOnly(list.getForeground().getRGB());
+            mouse(list, MouseEvent.MOUSE_MOVED, x, padding);
+            assertThat(topBorder(list, rowFor(list, other)))
+                .contains(list.getForeground().getRGB(), list.getBackground().getRGB());
+
+            click(list, x, padding);
+            assertThat(uut.focusRequests).isZero();
+
+            assertCurrentStyleFocusedAndVisible(current);
+            assertThat(topBorder(list, rowFor(list, other))).containsOnly(list.getBackground().getRGB());
+        });
+    }
+
+    @Test
+    public void clickingPanelAfterKeyboardNavigationReturnsFocusToCurrentStyle() throws Exception {
+        final IStyle current = fixture.addStyle("Current");
+        final IStyle other = fixture.addStyle("Other");
+        SwingUtilities.invokeAndWait(() -> {
+            openClickPanel(current);
+            uut.gainListFocus();
+            press(list, KeyEvent.VK_DOWN, 0);
+            assertThat(topBorder(list, rowFor(list, other)))
+                .contains(list.getForeground().getRGB(), list.getBackground().getRGB());
+
+            click(list, list.getWidth() / 2, 1);
+            assertThat(uut.focusRequests).isZero();
+
+            assertCurrentStyleFocusedAndVisible(current);
+        });
+    }
+
+    @Test
+    public void clickingPanelRevealsCurrentStyleAfterManualScrolling() throws Exception {
+        final IStyle current = fixture.addStyle("Current");
+        addStylesToFillPanel();
+        SwingUtilities.invokeAndWait(() -> {
+            openClickPanel(current);
+            uut.gainListFocus();
+            assertCurrentStyleFocusedAndVisible(current);
+            scrollBelow(current);
+
+            click(list, list.getWidth() / 2, viewport.getViewPosition().y);
+            assertThat(uut.focusRequests).isZero();
+
+            assertCurrentStyleFocusedAndVisible(current);
+        });
+    }
+
+    @Test
+    public void clickingPanelFocusesFirstStyleWhenNoStyleIsSelected() throws Exception {
+        final IStyle first = fixture.addStyle("First");
+        fixture.select();
+        SwingUtilities.invokeAndWait(() -> {
+            openClickPanel(null);
+            final int below = cell(first).y + cell(first).height + 5;
+            assertThat(below).isLessThan(list.getHeight());
+
+            clickAndGrantListFocus(list, list.getWidth() / 2, below);
+
+            assertThat(list.getSelectedIndex()).isEqualTo(-1);
+            assertThat(topBorder(list, rowFor(list, first)))
+                .contains(list.getForeground().getRGB(), list.getBackground().getRGB());
+        });
+    }
+
+    @Test
+    public void focusRectangleEndsBeforeAssignAndRemoveButton() throws Exception {
+        final IStyle current = fixture.addStyle("Current");
+        LogicalStyleModel.createExtension(fixture.selected).setStyle(current);
+        SwingUtilities.invokeAndWait(() -> {
+            final JList<StyleListItem> list = styleList(fixture.openStylesPanel());
+            final int row = rowFor(list, current);
+            final Rectangle cell = list.getCellBounds(row, row);
+            final BufferedImage before = paintRow(renderer(list, row), cell);
+
+            focus(list, FocusEvent.FOCUS_GAINED);
+
+            final BufferedImage focused = paintRow(renderer(list, row), cell);
+            assertThat(topBorder(list, row))
+                .contains(list.getSelectionForeground().getRGB(), list.getSelectionBackground().getRGB());
+            new StylesPanelTestSupport.FrameChecks(UITools.FONT_SCALE_FACTOR)
+                .assertCenteredRectangle(before, focused, Math.round(4 * UITools.FONT_SCALE_FACTOR));
+        });
+    }
+
+    @Test
     public void hoveringShowsSolidRectangleWithoutTakingKeyboardFocus() throws Exception {
         final IStyle current = fixture.addStyle("Current");
         final IStyle other = fixture.addStyle("Other");
         LogicalStyleModel.createExtension(fixture.selected).setStyle(current);
 
         SwingUtilities.invokeAndWait(() -> {
-            final JList<StyleListItem> list = styleList(fixture.openStylesPanel());
+            final RecordingStylesPanel uut = new RecordingStylesPanel(fixture.mode);
+            final JList<StyleListItem> list = uut.styles;
             final int row = rowFor(list, other);
             final Rectangle cell = list.getCellBounds(row, row);
             final int[] withoutHover = topBorder(list, row);
@@ -560,7 +798,7 @@ public class StylesPanelAssignmentTest {
             mouse(list, MouseEvent.MOUSE_ENTERED, cell.getCenterX(), cell.getCenterY());
 
             assertThat(topBorder(list, row)).containsOnly(list.getForeground().getRGB());
-            assertThat(list.hasFocus()).isFalse();
+            assertThat(uut.focusRequests).isZero();
             press(list, KeyEvent.VK_ENTER, 0);
             assertThat(LogicalStyleModel.getStyle(fixture.selected)).isEqualTo(current);
             assertThat(list.getSelectedValue().style).isEqualTo(current);
@@ -640,8 +878,8 @@ public class StylesPanelAssignmentTest {
                 final JList<StyleListItem> list = styleList(fixture.openStylesPanel());
                 final int row = rowFor(list, current);
                 final Rectangle cell = list.getCellBounds(row, row);
-                final StyleRowLayout layout = new StyleRowLayout(cell.width, cell.height, 0);
-                final Rectangle marker = StyleModificationMarker.boundsIn(layout.style);
+                final StyleRowLayout layout = new StyleRowLayout(cell.width, cell.height, 0, rowMetrics);
+                final Rectangle marker = new StyleModificationMarker(rowMetrics.scaler).boundsIn(layout.style);
                 final int[] withoutHover = topBorder(list, row);
 
                 for (Rectangle excluded : Arrays.asList(layout.assignAndRemove, layout.menu, marker)) {
@@ -652,7 +890,7 @@ public class StylesPanelAssignmentTest {
                 }
                 mouse(list, MouseEvent.MOUSE_MOVED, cell.x + layout.edge.getCenterX(), cell.getCenterY());
                 assertThat(topBorder(list, row)).containsOnly(list.getSelectionForeground().getRGB());
-                mouse(list, MouseEvent.MOUSE_MOVED, cell.x + layout.style.x + StyleRowLayout.scaled(6), cell.getCenterY());
+                mouse(list, MouseEvent.MOUSE_MOVED, cell.x + layout.style.x + rowMetrics.scaler.scale(6), cell.getCenterY());
                 assertThat(topBorder(list, row)).as("over expansion mark").containsExactly(withoutHover);
                 mouse(list, MouseEvent.MOUSE_MOVED, cell.getCenterX(), cell.getCenterY());
                 mouse(list, MouseEvent.MOUSE_MOVED, cell.getCenterX(), cell.y);
@@ -669,10 +907,11 @@ public class StylesPanelAssignmentTest {
     }
 
     private static int[] topBorder(JList<StyleListItem> list, int row) {
+        final StyleRowMetrics rowMetrics = new StyleRowMetrics();
         final BufferedImage image = paintRow(renderer(list, row), list.getCellBounds(row, row));
-        final int inset = StyleRowLayout.scaled(5);
-        final int width = StyleRowLayout.scaled(12);
-        return image.getRGB(inset + 1, inset, width, 1, null, 0, width);
+        final int y = rowMetrics.scaler.scale(list.isSelectedIndex(row) ? 5 : 3);
+        final int width = rowMetrics.scaler.scale(12);
+        return image.getRGB(rowMetrics.rowInset, y, width, 1, null, 0, width);
     }
 
     @Test
@@ -691,13 +930,11 @@ public class StylesPanelAssignmentTest {
             final int currentRow = rowFor(list, current);
             final int levelRow = rowFor(list, level);
             assertThat(levelRow - currentRow).isGreaterThan(1);
-            final Rectangle levelBounds = list.getCellBounds(levelRow, levelRow);
-            final int inset = StyleRowLayout.scaled(5);
-            final int withoutFocus = paintRow(renderer(list, levelRow), levelBounds).getRGB(inset, inset);
+            final int[] withoutFocus = topBorder(list, levelRow);
 
             for (int row = currentRow + 1; row < levelRow; row++) {
                 final Rectangle bounds = list.getCellBounds(row, row);
-                click(list, bounds.x + StyleRowLayout.ROW_INSET + StyleRowLayout.EDGE_WIDTH + StyleRowLayout.PADDING,
+                click(list, bounds.x + rowMetrics.rowInset + rowMetrics.edgeWidth + rowMetrics.padding,
                     bounds.y + bounds.height / 2);
             }
             assertThat(LogicalStyleModel.getStyle(fixture.selected)).isEqualTo(current);
@@ -707,13 +944,13 @@ public class StylesPanelAssignmentTest {
 
             assertThat(list.getSelectedIndex()).isEqualTo(currentRow);
             assertThat(LogicalStyleModel.getStyle(fixture.selected)).isEqualTo(current);
-            assertThat(paintRow(renderer(list, levelRow), levelBounds).getRGB(inset, inset)).isNotEqualTo(withoutFocus);
+            assertThat(topBorder(list, levelRow)).contains(list.getForeground().getRGB(), list.getBackground().getRGB());
 
             press(list, KeyEvent.VK_UP, 0);
-            assertThat(paintRow(renderer(list, levelRow), levelBounds).getRGB(inset, inset)).isEqualTo(withoutFocus);
+            assertThat(topBorder(list, levelRow)).containsExactly(withoutFocus);
             press(list, KeyEvent.VK_DOWN, 0);
             focus(list, FocusEvent.FOCUS_LOST);
-            assertThat(paintRow(renderer(list, levelRow), levelBounds).getRGB(inset, inset)).isEqualTo(withoutFocus);
+            assertThat(topBorder(list, levelRow)).containsExactly(withoutFocus);
             press(list, KeyEvent.VK_ENTER, 0);
             assertThat(LogicalStyleModel.getStyle(fixture.selected)).isEqualTo(current);
 
@@ -948,8 +1185,8 @@ public class StylesPanelAssignmentTest {
             focus(list, FocusEvent.FOCUS_GAINED);
             press(list, KeyEvent.VK_DOWN, 0);
             final Rectangle preview = cell(next);
-            final StyleRowLayout layout = new StyleRowLayout(preview.width, preview.height, 0);
-            click(list, layout.style.x + StyleRowLayout.scaled(6), (int) preview.getCenterY());
+            final StyleRowLayout layout = new StyleRowLayout(preview.width, preview.height, 0, rowMetrics);
+            click(list, layout.style.x + rowMetrics.scaler.scale(6), (int) preview.getCenterY());
             viewport.setSize(list.getWidth(), preview.height);
             viewport.setViewPosition(new Point(0, preview.y));
             assertThat(viewport.getViewRect().contains(preview)).isTrue();
@@ -991,6 +1228,13 @@ public class StylesPanelAssignmentTest {
         viewport.doLayout();
     }
 
+    private void addStylesToFillPanel() {
+        final int minimumRowHeight = rowMetrics.menuSize + rowMetrics.rowVerticalPadding;
+        final int rows = (int) Math.ceil((double) PANEL_HEIGHT / minimumRowHeight);
+        for (int i = 0; i < rows; i++)
+            fixture.addStyle("Filler " + i);
+    }
+
     private IStyle addDistantStyle() {
         for (int i = 0; i < 6; i++)
             fixture.addStyle("Between " + i);
@@ -1005,10 +1249,6 @@ public class StylesPanelAssignmentTest {
     private void scrollBelow(IStyle style) {
         viewport.setViewPosition(new Point(0, (int) cell(style).getMaxY()));
         assertThat(viewport.getViewRect().intersects(cell(style))).isFalse();
-    }
-
-    private static void focus(JList<?> list, int eventId) {
-        KeyboardFocusManager.getCurrentKeyboardFocusManager().redispatchEvent(list, new FocusEvent(list, eventId));
     }
 
     private static void press(JList<?> list, int key, int modifiers) {

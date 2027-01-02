@@ -63,12 +63,15 @@ import org.freeplane.core.ui.IMouseListener;
 import org.freeplane.core.ui.IUserInputListenerFactory;
 import org.freeplane.core.ui.components.MultipleImageIcon;
 import org.freeplane.core.util.Compat;
+import org.freeplane.core.util.ConstantObject;
 import org.freeplane.core.util.Hyperlink;
 import org.freeplane.core.util.ObjectRule;
+import org.freeplane.core.util.RuleReference;
 import org.freeplane.features.attribute.Attribute;
 import org.freeplane.features.attribute.AttributeController;
 import org.freeplane.features.attribute.AttributeRegistry;
 import org.freeplane.features.attribute.NodeAttributeTableModel;
+import org.freeplane.features.edge.EdgeController;
 import org.freeplane.features.export.mindmapmode.ExportController;
 import org.freeplane.features.export.mindmapmode.IExportEngine;
 import org.freeplane.features.filter.Filter;
@@ -115,6 +118,8 @@ import org.osgi.framework.BundleContext;
 
 /** Native Swing content with the same controller fixture pattern as core map-view tests. */
 public final class DynamicSvgTestMap implements AutoCloseable {
+    private static final int DETAILS_AND_NOTES_MAX_WIDTH = 280;
+
     public final Controller controller = mock(Controller.class);
     public final ResourceController resources = mock(ResourceController.class);
     public final MModeController mode = mock(MModeController.class);
@@ -204,7 +209,7 @@ public final class DynamicSvgTestMap implements AutoCloseable {
         view.attachRootViewForTest(nativeView(model.getRootNode()));
         view.setBackground(Color.WHITE);
         view.replaceSelection(new NodeView[]{nativeView(model.getRootNode())});
-        JViewport viewport = new JViewport();
+        JViewport viewport = new MapViewScrollPane.MapViewPort();
         viewport.setView(view);
         viewport.setSize(800, 600);
         view.setSize(1600, 1200);
@@ -246,6 +251,14 @@ public final class DynamicSvgTestMap implements AutoCloseable {
     }
 
     public NodeView node(NodeModel model) { return nativeView(model); }
+
+    public void setEdgeColor(NodeModel node, Color color) {
+        nativeView(node).setEdgeColorRule(new ConstantObject<>(color));
+    }
+
+    public void setEdgeColorRule(NodeModel node, EdgeController.Rules rule) {
+        nativeView(node).setEdgeColorRule(new RuleReference<>(rule));
+    }
 
     public void configureLabel(NodeModel node, Font font, int maximumWidth) {
         NativeNodeView view = nativeView(node);
@@ -356,6 +369,12 @@ public final class DynamicSvgTestMap implements AutoCloseable {
     }
 
     public void detailsAndNotes(NodeModel node, Font detailFont, String details, Font noteFont, String note) throws Exception {
+        NodeStyleController nodeStyles = mode.getExtension(NodeStyleController.class);
+        if (nodeStyles == null) {
+            nodeStyles = mock(NodeStyleController.class);
+            when(mode.getExtension(NodeStyleController.class)).thenReturn(nodeStyles);
+        }
+        when(nodeStyles.getMaxWidth(eq(node), any())).thenReturn(new Quantity<>(DETAILS_AND_NOTES_MAX_WIDTH, LengthUnit.px));
         this.detailFont = detailFont;
         this.noteFont = noteFont;
         node.putExtension(new DetailModel("html", details, details, false));
@@ -469,15 +488,18 @@ public final class DynamicSvgTestMap implements AutoCloseable {
             main.setText(node.getText());
             main.setBounds(0, 0, 280, 35);
             getContent().setBounds(0, 0, 280, 60);
-            // The headless fixture bypasses NodeView.updateEdge(), which normally supplies this rule.
+            setEdgeColorRule(new ConstantObject<>(EdgeController.STANDARD_EDGE_COLOR));
+            node.addViewer(this);
+        }
+
+        void setEdgeColorRule(ObjectRule<Color, EdgeController.Rules> rule) {
             try {
                 Field edgeColor = NodeView.class.getDeclaredField("edgeColor");
                 edgeColor.setAccessible(true);
-                edgeColor.set(this, mock(ObjectRule.class));
+                edgeColor.set(this, rule);
             } catch (ReflectiveOperationException failure) {
                 throw new AssertionError(failure);
             }
-            node.addViewer(this);
         }
 
         void syncChildren() {
@@ -513,8 +535,8 @@ public final class DynamicSvgTestMap implements AutoCloseable {
             if (showsTags)
                 updateIcons();
             if (showsDetailsAndNotes) {
-                NodeViewFactory.getInstance().updateDetails(this, 0, 280, cause);
-                NodeViewFactory.getInstance().updateNoteViewer(this, 0, 280, cause);
+                NodeViewFactory.getInstance().updateDetails(this, 0, DETAILS_AND_NOTES_MAX_WIDTH, cause);
+                NodeViewFactory.getInstance().updateNoteViewer(this, 0, DETAILS_AND_NOTES_MAX_WIDTH, cause);
             }
             if (attributes != null || showsTags || showsDetailsAndNotes) {
                 Dimension size = getContent().getPreferredSize();

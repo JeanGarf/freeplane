@@ -6,14 +6,19 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.awt.Color;
 import java.awt.Component;
 import java.awt.Font;
 import java.awt.Graphics;
 import java.awt.Point;
 import java.awt.geom.Rectangle2D;
+import java.io.File;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
@@ -32,6 +37,7 @@ import javax.swing.filechooser.FileFilter;
 import org.freeplane.core.resources.components.IPropertyControlCreator;
 import org.freeplane.core.ui.IndexedTree;
 import org.freeplane.core.ui.components.UITools;
+import org.freeplane.features.edge.EdgeController;
 import org.freeplane.features.export.mindmapmode.ExportController;
 import org.freeplane.features.export.mindmapmode.IExportEngine;
 import org.freeplane.features.filter.Filter;
@@ -83,11 +89,11 @@ public class ExportDynamicSvgTest {
                 .anyMatch(ExportSvg.class::isInstance).anyMatch(ExportPdf.class::isInstance);
         assertThat(engines.keySet()).anySatisfy(filter -> {
             assertThat(filter.getDescription()).contains("Dynamic SVG (HTML)");
-            assertThat(filter.accept(new java.io.File("map.html"))).isTrue();
-            assertThat(filter.accept(new java.io.File("map.svg"))).isFalse();
+            assertThat(filter.accept(new File("map.html"))).isTrue();
+            assertThat(filter.accept(new File("map.svg"))).isFalse();
         });
         assertThat(engines.keySet()).anyMatch(filter -> filter.getDescription().startsWith("existing HTML"));
-        verify(map.exports, org.mockito.Mockito.never()).addBranchExportEngine(any(), any());
+        verify(map.exports, never()).addBranchExportEngine(any(), any());
         verify(map.mode.getOptionPanelBuilder()).addCreator(
                 eq(SvgTextOutputProperty.AFTER), any(), eq(SvgTextOutput.PROPERTY), eq(IndexedTree.AFTER));
         ArgumentCaptor<IPropertyControlCreator> replacement = ArgumentCaptor.forClass(IPropertyControlCreator.class);
@@ -205,7 +211,7 @@ public class ExportDynamicSvgTest {
 
         JsonObject offLeaf = node(DynamicSvgDocumentTest.manifest(read(off)), leaf);
         assertThat(offLeaf.get("noteHtml").getAsString()).contains("<b>Inline note marker</b>");
-        assertThat(offLeaf.get("artwork").getAsString()).doesNotContain("Inline note marker");
+        assertThat(offLeaf.get("artwork").getAsString()).contains("Details").doesNotContain("Inline note marker");
         assertThat(map.node(branch).isFolded()).isTrue();
         assertThat(map.view.getNoteFont()).isNull();
 
@@ -216,7 +222,7 @@ public class ExportDynamicSvgTest {
         assertThat(errors).isEmpty();
         JsonObject onLeaf = node(DynamicSvgDocumentTest.manifest(read(on)), leaf);
         assertThat(onLeaf.get("noteHtml")).isEqualTo(offLeaf.get("noteHtml"));
-        assertThat(onLeaf.get("artwork").getAsString()).contains("Inline note marker");
+        assertThat(onLeaf.get("artwork").getAsString()).contains("Details", "Inline note marker");
         assertThat(map.node(branch).isFolded()).isTrue();
         assertThat(map.view.getNoteFont()).isEqualTo(font);
     }
@@ -252,17 +258,49 @@ public class ExportDynamicSvgTest {
         NoteModel note = new NoteModel("plain", "example note", null);
         failing.addExtension(note);
         TextController text = map.mode.getExtension(TextController.class);
+        TransformationException failure = new TransformationException(new IllegalArgumentException("Invalid note formula"));
+        List<Exception> noteFailures = new ArrayList<>();
+        ExportDynamicSvg uut = new ExportDynamicSvg((message, cause) -> {
+            throw new AssertionError(message, cause);
+        }, noteFailures::add);
         when(text.getTransformedObject(eq(failing), eq(note), eq("example note"), any()))
-                .thenThrow(new TransformationException(new IllegalArgumentException("Invalid note formula")));
+                .thenThrow(failure);
         map.attach();
         Path output = temporary.getRoot().toPath().resolve("note-error.html");
+
+        map.onEdt(() -> {
+            uut.export(Collections.singletonList(map.model.getRootNode()), output.toFile());
+            return null;
+        });
+
+        assertThat(noteFailures).containsExactly(failure);
+        JsonObject payload = DynamicSvgDocumentTest.manifest(read(output));
+        assertThat(node(payload, failing).get("noteHtml").getAsString()).contains("Invalid note formula");
+        assertThat(node(payload, sibling).get("label").getAsString()).isEqualTo("other node");
+    }
+
+    @Test
+    public void exportsRoundedZoomBeforeArtworkCapture() throws Exception {
+        map.onEdt(() -> { map.view.setZoom(1.496f); return null; });
+        Path output = temporary.getRoot().toPath().resolve("zoom.html");
 
         export(registeredEngine(), output);
 
         assertThat(errors).isEmpty();
-        JsonObject payload = DynamicSvgDocumentTest.manifest(read(output));
-        assertThat(node(payload, failing).get("noteHtml").getAsString()).contains("Invalid note formula");
-        assertThat(node(payload, sibling).get("label").getAsString()).isEqualTo("other node");
+        assertThat(DynamicSvgDocumentTest.manifest(read(output)).get("zoomPercent").getAsInt()).isEqualTo(150);
+        assertThat(map.onEdt(() -> map.view.getZoom())).isEqualTo(1.496f);
+    }
+
+    @Test
+    public void exportsMapBackgroundColorWithOpacity() throws Exception {
+        map.onEdt(() -> { map.view.setBackground(new Color(0x12, 0x34, 0xab, 0x66)); return null; });
+        Path output = temporary.getRoot().toPath().resolve("background.html");
+
+        export(registeredEngine(), output);
+
+        assertThat(errors).isEmpty();
+        assertThat(DynamicSvgDocumentTest.manifest(read(output)).get("mapBackgroundColor").getAsString())
+                .isEqualTo("#1234ab66");
     }
 
     @Test
@@ -424,6 +462,33 @@ public class ExportDynamicSvgTest {
     }
 
     @Test
+    public void exportsResolvedEdgeColorsPerNode() throws Exception {
+        NodeModel root = map.model.getRootNode();
+        NodeModel branch = map.add(root, "branch", true);
+        NodeModel leaf = map.add(branch, "leaf", false);
+        map.addFirstGroupNode(root, "");
+        map.add(root, "member", false);
+        NodeModel summary = map.addSummaryNode(root, "summary");
+        EdgeController edges = mock(EdgeController.class);
+        when(map.mode.getExtension(EdgeController.class)).thenReturn(edges);
+        when(edges.areEdgeColorsAvailable(map.model)).thenReturn(true);
+        when(edges.getEdgeColor(map.model, 1)).thenReturn(new Color(0x12, 0x34, 0xab, 0x66));
+        map.setEdgeColorRule(branch, EdgeController.Rules.BY_BRANCH);
+        map.setEdgeColorRule(leaf, EdgeController.Rules.BY_PARENT);
+        map.setEdgeColor(summary, Color.RED);
+        map.attach();
+        Path output = temporary.getRoot().toPath().resolve("edge-colors.html");
+
+        export(registeredEngine(), output);
+
+        assertThat(errors).isEmpty();
+        JsonObject payload = DynamicSvgDocumentTest.manifest(read(output));
+        assertThat(node(payload, branch).get("edgeColor").getAsString()).isEqualTo("#1234ab66");
+        assertThat(node(payload, leaf).get("edgeColor").getAsString()).isEqualTo("#1234ab66");
+        assertThat(node(payload, summary).get("edgeColor").getAsString()).isEqualTo("#ff0000ff");
+    }
+
+    @Test
     public void exportsAllConnectorShapesWithoutWarnings() throws Exception {
         NodeModel root = map.model.getRootNode();
         NodeModel source = map.add(root, "source", false);
@@ -435,6 +500,7 @@ public class ExportDynamicSvgTest {
         ConnectorModel linearPath = map.connect(target, self, ConnectorShape.LINEAR_PATH);
         ConnectorModel edge = map.connect(source, self, ConnectorShape.EDGE_LIKE);
         ConnectorModel selfEdge = map.connect(self, self, ConnectorShape.EDGE_LIKE);
+        map.setEdgeColor(self, new Color(100, 150, 200, 102));
         when(map.links.getWidth(line)).thenReturn(5);
         when(map.links.getDashArray(line)).thenReturn(new int[]{3, 7});
         when(map.links.getOpacity(line)).thenReturn(123);
@@ -463,9 +529,12 @@ public class ExportDynamicSvgTest {
         assertThat(linearGeometry.keySet()).contains("sourceBend", "targetBend").doesNotContain("sourceControl", "targetControl");
         JsonObject edgeLink = link(links, edge, ConnectorShape.EDGE_LIKE);
         assertThat(edgeLink.get("geometry").isJsonNull()).isTrue();
-        assertThat(edgeLink.getAsJsonObject("resolved").keySet()).containsExactly("shape");
-        assertThat(link(links, selfEdge, ConnectorShape.CUBIC_CURVE).getAsJsonObject("geometry").keySet())
-                .contains("sourceControl", "targetControl");
+        assertThat(edgeLink.getAsJsonObject("resolved").get("color").getAsString()).isEqualTo("#46698c");
+        assertThat(edgeLink.getAsJsonObject("resolved").get("alpha").getAsInt()).isEqualTo(102);
+        JsonObject selfEdgeLink = link(links, selfEdge, ConnectorShape.CUBIC_CURVE);
+        assertThat(selfEdgeLink.getAsJsonObject("geometry").keySet()).contains("sourceControl", "targetControl");
+        assertThat(selfEdgeLink.getAsJsonObject("resolved").get("color").getAsString()).isEqualTo("#0000ff");
+        assertThat(selfEdgeLink.getAsJsonObject("resolved").get("alpha").getAsInt()).isEqualTo(200);
         for (ConnectorModel connector : Arrays.asList(curve, line, selfLine, linearPath, edge, selfEdge)) {
             assertThat(connector.getStartInclination()).isEqualTo(new Point(60, 20));
             assertThat(connector.getEndInclination()).isEqualTo(new Point(60, -20));
@@ -760,7 +829,7 @@ public class ExportDynamicSvgTest {
                     if (call.getMethod().getName().equals(failedOperation)) {
                         if (failedOperation.equals("move"))
                             throw new AtomicMoveNotSupportedException("temporary", "destination", "test filesystem");
-                        throw new java.io.IOException("test filesystem write failed");
+                        throw new IOException("test filesystem write failed");
                     }
                     return call.callRealMethod();
                 })) {
@@ -774,7 +843,7 @@ public class ExportDynamicSvgTest {
             assertThat(Files.readAllBytes(output)).containsExactly(7, 8, 9);
             assertThat(temporary.getRoot().list()).containsExactly("preserved.html");
         }
-        verify(map.display, org.mockito.Mockito.times(2)).setWaitingCursor(false);
+        verify(map.display, times(2)).setWaitingCursor(false);
     }
 
     @Test

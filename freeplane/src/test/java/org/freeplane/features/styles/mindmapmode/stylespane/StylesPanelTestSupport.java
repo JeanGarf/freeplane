@@ -1,10 +1,14 @@
 package org.freeplane.features.styles.mindmapmode.stylespane;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.Graphics2D;
+import java.awt.KeyboardFocusManager;
 import java.awt.Rectangle;
+import java.awt.event.FocusEvent;
 import java.awt.event.MouseEvent;
 import java.awt.image.BufferedImage;
 
@@ -16,19 +20,22 @@ import javax.swing.JToggleButton;
 import javax.swing.JViewport;
 
 import org.freeplane.core.ui.svgicons.FreeplaneIconFactory;
+import org.freeplane.features.mode.ModeController;
 import org.freeplane.features.styles.IStyle;
 
 final class StylesPanelTestSupport {
     private StylesPanelTestSupport() {}
 
     static void clickPreview(JList<StyleListItem> list, IStyle style) {
+        final StyleRowMetrics rowMetrics = new StyleRowMetrics();
         final Rectangle cell = cellFor(list, style);
-        click(list, cell.x + StyleRowLayout.ROW_INSET + StyleRowLayout.EDGE_WIDTH + StyleRowLayout.PADDING, cell.y + cell.height / 2);
+        click(list, cell.x + rowMetrics.rowInset + rowMetrics.edgeWidth + rowMetrics.padding, cell.y + cell.height / 2);
     }
 
     static void clickAssignAndRemove(JList<StyleListItem> list, IStyle style) {
+        final StyleRowMetrics rowMetrics = new StyleRowMetrics();
         final Rectangle cell = cellFor(list, style);
-        click(list, cell.x + cell.width - StyleRowLayout.ROW_INSET - 3 * StyleRowLayout.MENU_SIZE / 2,
+        click(list, cell.x + cell.width - rowMetrics.rowInset - 3 * rowMetrics.menuSize / 2,
             cell.y + cell.height / 2);
     }
 
@@ -37,8 +44,44 @@ final class StylesPanelTestSupport {
         return list.getCellBounds(index, index);
     }
 
-    static void click(JList<?> list, int x, int y) {
-        list.dispatchEvent(new MouseEvent(list, MouseEvent.MOUSE_PRESSED, 0, MouseEvent.BUTTON1_DOWN_MASK,
+    static class RecordingStylesPanel extends StylesPanel {
+        private static final long serialVersionUID = 1L;
+        final JList<StyleListItem> styles;
+        int focusRequests;
+        private boolean listFocused;
+
+        RecordingStylesPanel(ModeController mode) {
+            super(mode);
+            styles = styleList(this);
+        }
+
+        @Override
+        boolean hasListFocus() {
+            return listFocused;
+        }
+
+        @Override
+        void requestListFocus() {
+            focusRequests++;
+        }
+
+        void gainListFocus() {
+            listFocused = true;
+            focus(styles, FocusEvent.FOCUS_GAINED);
+        }
+
+        void loseListFocus() {
+            listFocused = false;
+            focus(styles, FocusEvent.FOCUS_LOST);
+        }
+    }
+
+    static void focus(JList<?> list, int eventId) {
+        KeyboardFocusManager.getCurrentKeyboardFocusManager().redispatchEvent(list, new FocusEvent(list, eventId));
+    }
+
+    static void click(Component component, int x, int y) {
+        component.dispatchEvent(new MouseEvent(component, MouseEvent.MOUSE_PRESSED, 0, MouseEvent.BUTTON1_DOWN_MASK,
             x, y, 1, false, MouseEvent.BUTTON1));
     }
 
@@ -59,8 +102,13 @@ final class StylesPanelTestSupport {
         throw new AssertionError("Follow selection toggle not found");
     }
 
-    @SuppressWarnings("unchecked")
     static JList<StyleListItem> styleList(StylesPanel panel) {
+        panel.showingChanged(true);
+        return listInPanel(panel);
+    }
+
+    @SuppressWarnings("unchecked")
+    static JList<StyleListItem> listInPanel(StylesPanel panel) {
         for (Component component : panel.getComponents()) {
             if (component instanceof JScrollPane) {
                 final JViewport viewport = ((JScrollPane) component).getViewport();
@@ -94,6 +142,60 @@ final class StylesPanelTestSupport {
             graphics.dispose();
         }
         return image;
+    }
+
+    static class FrameChecks {
+        private final int rowInset;
+        private final int buttonSize;
+        private final int gap;
+        private final int verticalPadding;
+        private final int strokeWidth;
+
+        FrameChecks(float scale) {
+            rowInset = Math.round(8 * scale);
+            buttonSize = Math.round(18 * scale);
+            gap = Math.round(6 * scale);
+            verticalPadding = Math.round(12 * scale);
+            strokeWidth = Math.round(2 * scale);
+        }
+
+        void assertCenteredRectangle(BufferedImage before, BufferedImage after, int frameInset) {
+            final int width = before.getWidth();
+            final int height = before.getHeight();
+            final int buttons = width - rowInset - 2 * buttonSize;
+            final int right = buttons - gap;
+            final int top = verticalPadding / 2;
+            final int bottom = top + height - verticalPadding;
+            final Rectangle leftLine = new Rectangle(0, 0, -1, -1);
+            final Rectangle rightLine = new Rectangle(0, 0, -1, -1);
+            final Rectangle topLine = new Rectangle(0, 0, -1, -1);
+            final Rectangle bottomLine = new Rectangle(0, 0, -1, -1);
+            for (int y = 0; y < height; y++) {
+                for (int x = 0; x < width; x++) {
+                    if (before.getRGB(x, y) == after.getRGB(x, y))
+                        continue;
+                    if (x >= buttons)
+                        throw new AssertionError("Rectangle overlaps buttons at " + x + ", " + y);
+                    if (x < frameInset || y < frameInset || y >= height - frameInset)
+                        throw new AssertionError("Rectangle overlaps selection at " + x + ", " + y);
+                    if (y >= top && y < bottom)
+                        (x < width / 2 ? leftLine : rightLine).add(new Rectangle(x, y, 1, 1));
+                    if (x >= rowInset && x < right)
+                        (y < height / 2 ? topLine : bottomLine).add(new Rectangle(x, y, 1, 1));
+                }
+            }
+            assertCenteredStroke("left", frameInset, rowInset, leftLine.x, leftLine.width);
+            assertCenteredStroke("right", right, buttons, rightLine.x, rightLine.width);
+            assertCenteredStroke("top", frameInset, top, topLine.y, topLine.height);
+            assertCenteredStroke("bottom", bottom, height - frameInset, bottomLine.y, bottomLine.height);
+        }
+
+        private void assertCenteredStroke(String side, int start, int end, int position, int thickness) {
+            assertThat(thickness).as("%s stroke width", side).isEqualTo(strokeWidth);
+            final int before = position - start;
+            final int after = end - position - thickness;
+            assertThat(Math.abs(before - after)).as("%s gaps: %s and %s", side, before, after).isLessThanOrEqualTo(1);
+        }
     }
 
     static BufferedImage assignmentIconOnWhite(String iconName, int size) {

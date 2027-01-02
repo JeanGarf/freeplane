@@ -1,6 +1,7 @@
 ==============================
 1.13.6
 ==============================
+Remove version number from plain text exports
 Preserve custom tab names
 Keep loaded map views available as tabs when the saved docking layout cannot be restored
 Add Dynamic SVG (HTML) export
@@ -11,6 +12,7 @@ Add search to Preferences; selecting a result opens its tab and highlights the s
 Add a Styles tab to preview, assign, and edit node styles
 Follow per-monitor display scaling on Windows with Java 11 or later
 Connector improvements
+Support custom AI provider services
 
 ==============================
 1.13.5

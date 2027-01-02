@@ -254,7 +254,7 @@ class OptionPanel {
 			public void actionPerformed(final ActionEvent arg0) {
 				if (validate()) {
 					closeWindow();
-					feedback.writeProperties(getChangedOptionProperties(), getUserPropertiesToRemove());
+					writeChanges();
 				}
 			}
 		});
@@ -324,6 +324,8 @@ class OptionPanel {
 			return;
 		final File outputFile = getOutputFile(fileChooser);
 		try (final BufferedOutputStream output = new BufferedOutputStream(new FileOutputStream(outputFile))){
+			ResourceController resources = ResourceController.getResourceController();
+			properties.keySet().removeIf(key -> resources.isPropertyPersistedInSecretsFile((String) key));
 			properties.store(output, "");
 		} catch (Exception e) {
 			LogUtils.warn(e);
@@ -373,7 +375,10 @@ class OptionPanel {
 		final Properties properties = new Properties();
 		properties.load(inputStream);
 		for (final IPropertyControl control : controls) {
-			if (control instanceof PropertyBean) {
+			if (control instanceof IMultiPropertyControl) {
+				((IMultiPropertyControl) control).loadProperties(properties);
+			}
+			else if (control instanceof PropertyBean) {
 				final PropertyBean bean = (PropertyBean) control;
 				final String value = bean.readValueFromPreferencesFile(properties);
 				if(value != null) {
@@ -416,7 +421,7 @@ class OptionPanel {
 	 * This is where the controls are added to the "controls" IProperty Vector
 	 * @param controlsTree This is the tree that gets built
 	 */
-	private void initControls(final DefaultMutableTreeNode controlsTree) {
+	void initControls(final DefaultMutableTreeNode controlsTree) {
 		controls = new Vector<IPropertyControl>();
 		addChildControls(null, controlsTree);
 	}
@@ -469,10 +474,17 @@ class OptionPanel {
 		}
 	}
 
+    void writeChanges() {
+        feedback.writeProperties(getChangedOptionProperties(), getUserPropertiesToRemove());
+    }
+
 	private Set<String> getUserPropertiesToRemove() {
 		final Set<String> propertyNames = new HashSet<String>();
 		for (final IPropertyControl control : controls) {
-			if (control instanceof PropertyBean) {
+			if (control instanceof IMultiPropertyControl) {
+				propertyNames.addAll(((IMultiPropertyControl) control).getRemovedProperties());
+			}
+			else if (control instanceof PropertyBean) {
 				final PropertyBean bean = (PropertyBean) control;
 				if (bean.isUserPropertyRemovalPending()) {
 					propertyNames.add(bean.getName());
@@ -485,7 +497,10 @@ class OptionPanel {
 	private Properties getChangedOptionProperties() {
 		final Properties properties = new Properties();
 		for (final IPropertyControl control : controls) {
-			if (control instanceof PropertyBean) {
+			if (control instanceof IMultiPropertyControl) {
+				properties.putAll(((IMultiPropertyControl) control).getChangedProperties());
+			}
+			else if (control instanceof PropertyBean) {
 				final PropertyBean bean = (PropertyBean) control;
 				if (bean.isValueChanged() && !bean.isUserPropertyRemovalPending()) {
 					final String value = bean.getValue();
@@ -501,7 +516,10 @@ class OptionPanel {
 	private Properties getOptionProperties() {
 		final Properties p = new Properties();
 		for (final IPropertyControl control : controls) {
-			if (control instanceof PropertyBean) {
+			if (control instanceof IMultiPropertyControl) {
+				p.putAll(((IMultiPropertyControl) control).getProperties());
+			}
+			else if (control instanceof PropertyBean) {
 				final PropertyBean bean = (PropertyBean) control;
 				final String value = bean.getValue();
 				if (value != null) {

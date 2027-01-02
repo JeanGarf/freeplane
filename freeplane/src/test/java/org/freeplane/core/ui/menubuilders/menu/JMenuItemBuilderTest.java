@@ -9,10 +9,9 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.freeplane.core.ui.svgicons.DisabledButtonIconTest.paint;
 import static org.freeplane.core.ui.svgicons.DisabledButtonIconTest.solidIcon;
-import static org.freeplane.core.ui.svgicons.DisabledButtonIconTest.withLookAndFeel;
+import static org.freeplane.core.ui.svgicons.DisabledButtonIconTest.assertDisabledIconRendersAt125Percent;
 
 import java.awt.Color;
-import java.awt.Dimension;
 import java.util.Collections;
 import javax.swing.ButtonGroup;
 import javax.swing.Icon;
@@ -23,28 +22,29 @@ import javax.swing.JPopupMenu;
 import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
 
+import org.freeplane.core.resources.ResourceController;
 import org.freeplane.core.ui.AFreeplaneAction;
 import org.freeplane.core.ui.AccelerateableAction;
 import org.freeplane.core.ui.components.FreeplaneMenuBar;
 import org.freeplane.core.ui.components.JAutoCheckBoxMenuItem;
-import org.freeplane.core.ui.menubuilders.HeadlessFreeplaneRunner;
 import org.freeplane.core.ui.menubuilders.action.AcceleratebleActionProvider;
 import org.freeplane.core.ui.menubuilders.action.IAcceleratorMap;
 import org.freeplane.core.ui.menubuilders.generic.Entry;
 import org.freeplane.core.ui.menubuilders.generic.EntryAccessor;
 import org.freeplane.core.ui.menubuilders.generic.EntryPopupListener;
 import org.freeplane.core.ui.menubuilders.generic.ResourceAccessor;
-import org.freeplane.core.ui.svgicons.DisabledButtonIconTest.RecordingLookAndFeel;
+import org.freeplane.core.ui.svgicons.DisabledButtonIconTest.RecordingIcon;
+import org.freeplane.core.ui.svgicons.SVGIconTestSupport;
 import org.freeplane.core.util.Compat;
+import org.freeplane.features.mode.Controller;
 import org.hamcrest.CoreMatchers;
+import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.mockito.Mockito;
 
 public class JMenuItemBuilderTest {
-	static{
-		new HeadlessFreeplaneRunner();
-	}
+	private Controller previousController;
 
 	private Entry actionEntry;
 	private AFreeplaneAction action;
@@ -65,6 +65,12 @@ public class JMenuItemBuilderTest {
 
 	@Before
 	public void setup() {
+		previousController = Controller.getCurrentController();
+		Controller controller = mock(Controller.class);
+		ResourceController resources = mock(ResourceController.class);
+		SVGIconTestSupport.configureIconProperties(resources);
+		when(controller.getResourceController()).thenReturn(resources);
+		Controller.setCurrentController(controller);
 		actionEntry = new Entry();
 		action = Mockito.mock(AFreeplaneAction.class);
 		actionEntry.setName("action");
@@ -81,16 +87,19 @@ public class JMenuItemBuilderTest {
 		when(resourceAccessorMock.getRawText(anyString())).thenReturn("");
 		when(resourceAccessorMock.getRawText("menu")).thenReturn("menu");
 		accelerators = mock(IAcceleratorMap.class);
-		Compat.setIsApplet(false);
 		acceleratebleActionProvider = new AcceleratebleActionProvider();
 		menuActionGroupBuilder = new JMenuItemBuilder(popupListener, accelerators, acceleratebleActionProvider,
 		    resourceAccessorMock);
 	}
 
+	@After
+	public void restoreController() {
+		Controller.setCurrentController(previousController);
+	}
+
 	@Test
 	public void paintsDisabledIconsAcrossMenuBuilders() throws Exception {
-		RecordingLookAndFeel style = new RecordingLookAndFeel(Color.RED);
-		withLookAndFeel(style, () -> {
+		SwingUtilities.invokeAndWait(() -> {
 			Icon source = solidIcon(16, 16, Color.BLUE);
 			when(action.getValue(Action.SMALL_ICON)).thenReturn(source);
 			when(resourceAccessorMock.getBooleanProperty(EntryAccessor.SHOW_MENU_ICONS_PROPERTY, true)).thenReturn(true);
@@ -114,19 +123,17 @@ public class JMenuItemBuilderTest {
 			menuEntry.addChild(submenuEntry);
 			menuActionGroupBuilder.visit(submenuEntry);
 			JMenuItem submenu = (JMenuItem) accessor.getComponent(submenuEntry);
-			for (JMenuItem item : new JMenuItem[] {actionItem, checkBox, radio, submenu}) {
-				item.setEnabled(false);
-				paint(item, 1.25);
-			}
-			org.assertj.core.api.Assertions.assertThat(style.inputSizes).containsExactly(
-					new Dimension(20, 20), new Dimension(20, 20), new Dimension(20, 20), new Dimension(20, 20));
+			for (JMenuItem item : new JMenuItem[] {actionItem, checkBox, radio, submenu})
+				assertDisabledIconRendersAt125Percent(item, 16);
 
+			RecordingIcon hidden = new RecordingIcon(16);
+			when(action.getValue(Action.SMALL_ICON)).thenReturn(hidden);
 			when(resourceAccessorMock.getBooleanProperty(EntryAccessor.SHOW_MENU_ICONS_PROPERTY, true)).thenReturn(false);
 			JMenuItem itemWithHiddenIcon = (JMenuItem) regularMenus.createComponent(actionEntry);
 			itemWithHiddenIcon.setEnabled(false);
 			paint(itemWithHiddenIcon, 1.25);
 			org.assertj.core.api.Assertions.assertThat(itemWithHiddenIcon.getIcon()).isNull();
-			org.assertj.core.api.Assertions.assertThat(style.inputSizes).hasSize(4);
+			hidden.assertNotPainted();
 		});
 	}
 

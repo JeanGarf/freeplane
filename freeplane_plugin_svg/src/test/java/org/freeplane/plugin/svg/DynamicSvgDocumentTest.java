@@ -20,7 +20,6 @@ import org.freeplane.core.resources.ResourceController;
 import org.freeplane.features.map.NodeModel;
 import org.freeplane.features.note.NoteModel;
 import org.freeplane.view.swing.map.DynamicSvgTestMap;
-import org.freeplane.view.swing.map.MapViewExportCapture;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
@@ -39,7 +38,7 @@ public class DynamicSvgDocumentTest {
             NodeModel child = map.add(map.model.getRootNode(), "alpha \u03b1", false);
             map.attach();
             Path output = temporary.getRoot().toPath().resolve("map.html");
-            DynamicSvgDocument document = map.onEdt(() -> new ExportDynamicSvg().capture(new MapViewExportCapture(map.view), null, output));
+            DynamicSvgDocument document = map.onEdt(() -> new ExportDynamicSvg().capture(map.view, null, output));
             byte[] font = DynamicSvgTestMap.gentiumBytes();
             JsonObject face = new JsonObject();
             face.addProperty("family", "export-font-0"); face.addProperty("style", "normal"); face.addProperty("weight", 400);
@@ -72,6 +71,10 @@ public class DynamicSvgDocumentTest {
             Matcher script = Pattern.compile("<script>([\\s\\S]*?)</script>").matcher(html);
             assertThat(script.find()).isTrue();
             String browserScript = script.group(1).replace("\r\n", "\n").replace('\r', '\n');
+            try (Scanner logic = new Scanner(DynamicSvgDocument.class.getResourceAsStream("dynamic-svg-logic.js"), "UTF-8")) {
+                assertThat(browserScript).contains(logic.useDelimiter("\\A").next().replace("\r\n", "\n").replace('\r', '\n'))
+                        .doesNotContain("__MAP_LOGIC__");
+            }
             String hash = Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-256")
                     .digest(browserScript.getBytes(StandardCharsets.UTF_8)));
             assertThat(html).contains("script-src 'sha256-" + hash + "'", "default-src 'none'", "font-src data:");
@@ -90,7 +93,7 @@ public class DynamicSvgDocumentTest {
             map.hyperlink(relative, "documents/linked.html#anchor");
             map.attach();
             Path output = temporary.newFile("escaped.html").toPath();
-            DynamicSvgDocument document = map.onEdt(() -> new ExportDynamicSvg().capture(new MapViewExportCapture(map.view), null, output));
+            DynamicSvgDocument document = map.onEdt(() -> new ExportDynamicSvg().capture(map.view, null, output));
 
             document.write(output);
 
@@ -121,9 +124,21 @@ public class DynamicSvgDocumentTest {
             map.hyperlink(second, "other.html");
             map.attach();
             Path output = temporary.newFile("preserved.html").toPath();
-            DynamicSvgDocument captured = map.onEdt(() -> new ExportDynamicSvg().capture(new MapViewExportCapture(map.view), null, output));
+            DynamicSvgDocument captured = map.onEdt(() -> new ExportDynamicSvg().capture(map.view, null, output));
             Map<String, Consumer<JsonObject>> invalid = new LinkedHashMap<>();
             invalid.put("missing field", payload -> payload.getAsJsonArray("nodes").get(0).getAsJsonObject().remove("artwork"));
+            invalid.put("missing zoom", payload -> payload.remove("zoomPercent"));
+            invalid.put("non-numeric zoom", payload -> payload.addProperty("zoomPercent", "150"));
+            invalid.put("fractional zoom", payload -> payload.addProperty("zoomPercent", 99.5));
+            invalid.put("zoom below minimum", payload -> payload.addProperty("zoomPercent", 0));
+            invalid.put("zoom above maximum", payload -> payload.addProperty("zoomPercent", 3201));
+            invalid.put("missing map background color", payload -> payload.remove("mapBackgroundColor"));
+            invalid.put("non-string map background color", payload -> payload.addProperty("mapBackgroundColor", true));
+            invalid.put("missing map background opacity", payload -> payload.addProperty("mapBackgroundColor", "#123456"));
+            invalid.put("invalid map background color", payload -> payload.addProperty("mapBackgroundColor", "#123456gg"));
+            invalid.put("missing edge color", payload -> firstNode(payload).remove("edgeColor"));
+            invalid.put("non-string edge color", payload -> firstNode(payload).addProperty("edgeColor", true));
+            invalid.put("invalid edge color", payload -> firstNode(payload).addProperty("edgeColor", "#123456"));
             invalid.put("missing note position", payload -> payload.remove("notePanelPosition"));
             invalid.put("invalid note position", payload -> payload.addProperty("notePanelPosition", "middle"));
             invalid.put("missing link icon bounds", payload -> payload.getAsJsonArray("nodes").get(1).getAsJsonObject().remove("linkIconBounds"));
@@ -179,13 +194,16 @@ public class DynamicSvgDocumentTest {
                 geometry.add("sourceBend", geometry.remove("sourceControl"));
                 geometry.remove("targetControl");
             });
-            invalid.put("Simulate edge with geometry", payload -> firstLink(payload).add("resolved", simulateEdgeStyle()));
+            invalid.put("Simulate edge with geometry", payload ->
+                    firstLink(payload).getAsJsonObject("resolved").addProperty("shape", "EDGE_LIKE"));
             invalid.put("Simulate edge with identical IDs", payload -> {
-                JsonObject link = firstLink(payload);
+                JsonObject link = simulateEdge(payload);
                 link.add("targetId", link.get("sourceId"));
-                link.add("resolved", simulateEdgeStyle());
-                link.add("geometry", JsonNull.INSTANCE);
             });
+            invalid.put("invalid Simulate edge color", payload ->
+                    simulateEdge(payload).getAsJsonObject("resolved").addProperty("color", "#12345678"));
+            invalid.put("invalid Simulate edge opacity", payload ->
+                    simulateEdge(payload).getAsJsonObject("resolved").addProperty("alpha", 256));
             invalid.put("malformed connector point", payload -> firstLink(payload).getAsJsonObject("geometry")
                     .addProperty("sourceAnchor", 5));
             invalid.put("non-finite connector coordinate", payload -> firstLink(payload).getAsJsonObject("geometry")
@@ -226,10 +244,15 @@ public class DynamicSvgDocumentTest {
         return payload.getAsJsonArray("links").get(0).getAsJsonObject();
     }
 
-    private static JsonObject simulateEdgeStyle() {
-        JsonObject style = new JsonObject();
-        style.addProperty("shape", "EDGE_LIKE");
-        return style;
+    private static JsonObject firstNode(JsonObject payload) {
+        return payload.getAsJsonArray("nodes").get(0).getAsJsonObject();
+    }
+
+    static JsonObject simulateEdge(JsonObject payload) {
+        JsonObject link = firstLink(payload);
+        link.getAsJsonObject("resolved").addProperty("shape", "EDGE_LIKE");
+        link.add("geometry", JsonNull.INSTANCE);
+        return link;
     }
 
     static JsonObject glyphPath(String d, String fillRule) {
